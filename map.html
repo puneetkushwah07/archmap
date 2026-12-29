@@ -1,0 +1,1485 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<title>ArchMap</title>
+<style>
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  body {
+    background: #000000;
+    color: #d4d4d4;
+    font-family: "JetBrains Mono", "Fira Code", monospace;
+    font-size: 13px;
+    line-height: 1.55;
+    padding: 14px 22px 160px;
+    position: relative;
+    min-height: 100vh;
+  }
+  header {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    border-bottom: 1px solid #222;
+    padding-bottom: 10px;
+    margin-bottom: 14px;
+    position: sticky;
+    top: 0;
+    background: #000000;
+    z-index: 40;
+  }
+  .title { color: #fff; font-weight: 600; font-size: 14px; }
+  .hint { color: #666; font-size: 11px; margin-left: 10px; }
+  .btn {
+    background: #111;
+    color: #eee;
+    border: 1px solid #333;
+    border-radius: 999px;
+    padding: 5px 14px;
+    font-size: 12px;
+    cursor: pointer;
+    font-family: inherit;
+    transition: background 0.12s ease, border-color 0.12s ease;
+  }
+  .btn:hover { background: #222; border-color: #666; }
+  .btn-primary { border-color: #4ea1ff; color: #4ea1ff; }
+  .btn-danger { border-color: #ff5555; color: #ff5555; }
+
+  /* 67 / 33 Split Workspace */
+  #workspace {
+    position: relative;
+    display: grid;
+    grid-template-columns: 67% 33%;
+    min-height: calc(100vh - 90px);
+    align-items: start;
+  }
+  #canvas {
+    padding-right: 18px;
+    min-width: 0;
+  }
+  #route-space {
+    position: relative;
+    min-height: 100%;
+    height: 100%;
+    border-left: 1px dashed #1c1c1c;
+    background-image: radial-gradient(#1f1f1f 1px, transparent 1px);
+    background-size: 18px 18px;
+    pointer-events: none;
+  }
+  #route-space-label {
+    position: sticky;
+    top: 56px;
+    padding: 8px 12px;
+    font-size: 10px;
+    color: #3a3a3a;
+    text-transform: uppercase;
+    letter-spacing: 0.08em;
+    user-select: none;
+  }
+
+  /* Full-workspace SVG overlay for Miro-style routed threads */
+  #arrow-layer {
+    position: absolute;
+    top: 0;
+    left: 0;
+    width: 100%;
+    height: 100%;
+    pointer-events: none;
+    z-index: 20;
+    overflow: visible;
+  }
+  .arrow-path {
+    fill: none;
+    stroke-width: 1.8;
+    opacity: 0.65;
+    pointer-events: stroke;
+    cursor: pointer;
+    transition: opacity 0.15s ease, stroke-width 0.15s ease;
+  }
+  .arrow-path:hover,
+  .arrow-path.active,
+  .arrow-group.selected-arrow .arrow-path {
+    opacity: 1;
+    stroke-width: 2.5;
+  }
+  .arrow-path.dimmed { opacity: 0.08; }
+
+  .arrow-hit {
+    fill: none;
+    stroke: transparent;
+    stroke-width: 16;
+    pointer-events: stroke;
+    cursor: pointer;
+  }
+
+  .arrow-wp {
+    fill: #000;
+    stroke-width: 2;
+    cursor: grab;
+    pointer-events: all;
+    opacity: 0;
+    transition: opacity 0.12s ease;
+  }
+  .arrow-wp:active { cursor: grabbing; }
+  .arrow-group:hover .arrow-wp,
+  .arrow-group.selected-arrow .arrow-wp,
+  .arrow-wp.dragging {
+    opacity: 1;
+  }
+
+  /* Faint segment-midpoint handles to split any segment like Miro */
+  .arrow-mid {
+    fill: #111;
+    stroke-width: 1.4;
+    stroke-dasharray: 2 2;
+    cursor: copy;
+    pointer-events: all;
+    opacity: 0;
+    transition: opacity 0.12s ease;
+  }
+  .arrow-group.selected-arrow .arrow-mid,
+  .arrow-group:hover .arrow-mid {
+    opacity: 0.7;
+  }
+  .arrow-mid:hover { opacity: 1 !important; }
+
+  .arrow-label {
+    font-size: 10px;
+    font-family: inherit;
+    text-anchor: middle;
+    pointer-events: all;
+    cursor: pointer;
+    transition: opacity 0.15s ease;
+  }
+  .arrow-label.dimmed { opacity: 0.08; }
+  .arrow-label-bg {
+    fill: #000000;
+    stroke-width: 1;
+    rx: 4;
+    pointer-events: none;
+    transition: opacity 0.15s ease;
+  }
+  .arrow-label-bg.dimmed { opacity: 0.08; }
+
+  .arrow-preview {
+    fill: none;
+    stroke-width: 1.8;
+    stroke-dasharray: 5 4;
+    opacity: 0.9;
+    pointer-events: none;
+  }
+
+  .code-line {
+    display: flex;
+    padding: 0 6px;
+    white-space: pre;
+    cursor: pointer;
+    border-radius: 3px;
+    user-select: none;
+  }
+  .code-line:hover { background: #121212; }
+  .code-line.selected { background: #10253f; }
+  .lnum {
+    width: 40px;
+    color: #444;
+    text-align: right;
+    padding-right: 12px;
+    user-select: none;
+    flex-shrink: 0;
+  }
+  .ltext { color: #c8c8c8; }
+
+  .tok-kw { color: #c792ea; }
+  .tok-type { color: #82aaff; }
+  .tok-str { color: #c3e88d; }
+  .tok-num { color: #f78c6c; }
+  .tok-cmt { color: #5c6370; font-style: italic; }
+  .tok-pre { color: #ffcb6b; }
+  .tok-fn { color: #89ddff; }
+
+  .box {
+    margin: 6px 0;
+    padding: 10px 14px;
+    background: #0a0a0a;
+    border: 1px solid var(--box-color, #4ea1ff);
+    border-radius: 6px;
+    cursor: pointer;
+    user-select: none;
+    position: relative;
+    z-index: 5;
+    transition: opacity 0.15s ease, background 0.15s ease;
+  }
+  .box.orphan { border-style: dashed; }
+  .box:hover { background: #111; }
+  .box.dimmed { opacity: 0.2; }
+  .box.connected { background: #0d131c; }
+  .box.drop-target {
+    border-color: #4ade80 !important;
+    background: #0b1b12;
+  }
+  .box-meta {
+    display: flex;
+    justify-content: space-between;
+    font-size: 11px;
+    color: #666;
+    margin-bottom: 4px;
+  }
+  .box-comment {
+    color: #f0f0f0;
+    font-size: 13px;
+    white-space: pre-wrap;
+  }
+  .box-tag {
+    font-size: 10px;
+    padding: 1px 6px;
+    border-radius: 999px;
+    border: 1px solid var(--box-color, #4ea1ff);
+    color: var(--box-color, #4ea1ff);
+  }
+
+  .port {
+    position: absolute;
+    top: 50%;
+    transform: translateY(-50%);
+    width: 10px;
+    height: 10px;
+    border-radius: 50%;
+    background: #000;
+    border: 1.5px solid var(--box-color, #4ea1ff);
+    opacity: 0.45;
+    cursor: crosshair;
+    z-index: 25;
+    transition: opacity 0.12s ease, transform 0.12s ease, background 0.12s ease;
+  }
+  .box:hover .port,
+  .port:hover {
+    opacity: 1;
+    background: var(--box-color, #4ea1ff);
+    transform: translateY(-50%) scale(1.2);
+  }
+  .port-left { left: -6px; }
+  .port-right { right: -6px; }
+
+  #action-bar {
+    position: fixed;
+    bottom: 18px;
+    left: 50%;
+    transform: translateX(-50%);
+    background: #0d0d0d;
+    border: 1px solid #333;
+    border-radius: 999px;
+    padding: 6px 14px;
+    display: none;
+    align-items: center;
+    gap: 10px;
+    z-index: 50;
+  }
+
+  /* Compact Thread Inspector Bar (appears when clicking any thread) */
+  #thread-bar {
+    position: fixed;
+    bottom: 18px;
+    left: 50%;
+    transform: translateX(-50%);
+    background: #0a0a0a;
+    border: 1px solid #333;
+    border-radius: 999px;
+    padding: 6px 12px;
+    display: none;
+    align-items: center;
+    gap: 8px;
+    z-index: 52;
+  }
+  #thread-label-input {
+    background: #000;
+    color: #fff;
+    border: 1px solid #2a2a2a;
+    border-radius: 999px;
+    padding: 4px 12px;
+    font-family: inherit;
+    font-size: 12px;
+    width: 190px;
+    outline: none;
+  }
+  #thread-label-input:focus { border-color: #4ea1ff; }
+
+  /* Matching Dark Modals (replaces all browser prompt() popups) */
+  .modal-bg {
+    position: fixed;
+    inset: 0;
+    background: rgba(0, 0, 0, 0.88);
+    display: none;
+    align-items: center;
+    justify-content: center;
+    z-index: 60;
+  }
+  .modal-card {
+    background: #050505;
+    border: 1px solid #333;
+    border-radius: 8px;
+    overflow: hidden;
+    display: flex;
+    flex-direction: column;
+  }
+  #modal { width: min(860px, 92vw); max-height: 85vh; }
+  #prompt-modal { width: min(440px, 92vw); padding: 14px 16px; gap: 12px; }
+  #prompt-title { color: #fff; font-size: 13px; }
+  #prompt-input {
+    background: #000;
+    color: #fff;
+    border: 1px solid #333;
+    border-radius: 6px;
+    padding: 8px 12px;
+    font-family: inherit;
+    font-size: 13px;
+    outline: none;
+    width: 100%;
+  }
+  #prompt-input:focus { border-color: #4ea1ff; }
+  #prompt-actions { display: flex; justify-content: flex-end; gap: 8px; }
+
+  #modal-head {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    padding: 10px 14px;
+    border-bottom: 1px solid #222;
+  }
+  #modal-controls {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    padding: 8px 12px;
+    background: #0b0b0b;
+    border-bottom: 1px solid #1a1a1a;
+  }
+  #modal-comment {
+    flex: 1;
+    background: #050505;
+    color: #fff;
+    border: 1px solid #222;
+    border-radius: 4px;
+    padding: 6px 10px;
+    font-family: inherit;
+    font-size: 13px;
+    outline: none;
+  }
+  .swatch-row { display: flex; align-items: center; gap: 6px; }
+  .swatch {
+    width: 18px;
+    height: 18px;
+    border-radius: 50%;
+    cursor: pointer;
+    border: 2px solid transparent;
+    transition: transform 0.1s ease;
+  }
+  .swatch:hover { transform: scale(1.15); }
+  .swatch.active { border-color: #fff; }
+  #modal-code { padding: 10px 6px; overflow: auto; font-size: 12.5px; flex: 1; }
+  #modal-foot {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    padding: 10px 14px;
+    border-top: 1px solid #222;
+    gap: 10px;
+  }
+  #modal-sel-bar { display: none; align-items: center; gap: 8px; }
+</style>
+</head>
+<body>
+
+<header>
+  <div>
+    <span class="title" id="file-title">ArchMap</span>
+    <span class="hint">Drag lines → Collapse · Drag ● → Thread · Click thread → Edit/Delete · Drag ○ → Route</span>
+  </div>
+  <div>
+    <span class="hint" id="live-status">● connecting</span>
+  </div>
+</header>
+
+<div id="workspace">
+  <svg id="arrow-layer">
+    <defs id="arrow-defs"></defs>
+  </svg>
+  <main id="canvas"></main>
+  <aside id="route-space">
+    <div id="route-space-label">Thread routing space</div>
+  </aside>
+</div>
+
+<div id="action-bar">
+  <span id="sel-label" style="font-size:12px;color:#aaa;"></span>
+  <button class="btn btn-primary" onclick="promptCollapse(selStart, selEnd, false)">Collapse</button>
+  <button class="btn" onclick="clearSelection()">Cancel</button>
+</div>
+
+<div id="thread-bar">
+  <input id="thread-label-input" type="text" placeholder="Thread label..." />
+  <button class="btn btn-primary" onclick="saveThreadLabel()">Save</button>
+  <button class="btn" onclick="clearThreadPoints()" title="Reset waypoints">Reset</button>
+  <button class="btn btn-danger" onclick="deleteSelectedThread()">Delete</button>
+</div>
+
+<!-- Styled Input Modal (replaces native browser prompt) -->
+<div class="modal-bg" id="prompt-bg" onclick="if(event.target===this) closePrompt(null)">
+  <div class="modal-card" id="prompt-modal">
+    <span id="prompt-title"></span>
+    <input id="prompt-input" type="text" autocomplete="off" />
+    <div id="prompt-actions">
+      <button class="btn" onclick="closePrompt(null)">Cancel</button>
+      <button class="btn btn-primary" id="prompt-ok" onclick="submitPrompt()">Confirm</button>
+    </div>
+  </div>
+</div>
+
+<!-- Node Inspector Modal -->
+<div class="modal-bg" id="modal-bg" onclick="if(event.target===this) closeModal()">
+  <div class="modal-card" id="modal">
+    <div id="modal-head">
+      <div>
+        <span id="modal-title" style="color:#fff;font-size:13px;"></span>
+        <span class="hint">Drag lines below to extract a child node</span>
+      </div>
+      <button class="btn" onclick="closeModal()">Esc</button>
+    </div>
+    <div id="modal-controls">
+      <input id="modal-comment" type="text" placeholder="Summary note..." />
+      <div class="swatch-row" id="swatch-row" title="Node & origin thread color"></div>
+    </div>
+    <div id="modal-code"></div>
+    <div id="modal-foot">
+      <button class="btn btn-danger" onclick="deleteActiveBox()">Expand (Remove)</button>
+      <div id="modal-sel-bar">
+        <span id="modal-sel-label" style="font-size:11px;color:#aaa;"></span>
+        <button class="btn btn-primary" onclick="promptCollapse(modalSelStart, modalSelEnd, true)">Extract</button>
+        <button class="btn" onclick="clearModalSelection()">Clear</button>
+      </div>
+      <button class="btn btn-primary" onclick="saveActiveBox()">Save</button>
+    </div>
+  </div>
+</div>
+<script>
+const DEFAULT_COLOR = "#4ea1ff";
+const ORPHAN_COLOR = "#ffaa44";
+const PALETTE = [
+  "#4ea1ff", "#4ade80", "#ffaa44", "#f472b6", "#c084fc", "#22d3ee", "#f87171"
+];
+
+let state = { fileName: "", lines: [], depths: [], boxes: [], arrows: [] };
+let selStart = null, selEnd = null, isDragging = false, dragAnchor = null;
+let activeBox = null, activeBoxColor = DEFAULT_COLOR;
+let modalSelStart = null, modalSelEnd = null, isModalDragging = false, modalDragAnchor = null;
+
+// Clean Thread Engine State
+let hoveredBoxId = null;
+let selectedArrowId = null;
+let newThread = null;   // { fromId, side, previewEl }
+let activeDrag = null;  // { mode: "wp" | "bend", arrowId, index, moved, startX, startY }
+
+// Auto-scroll state (touchpad friendly)
+let lastClientX = 0, lastClientY = 0;
+let autoScrollTimer = null;
+
+// Custom styled prompt state
+let promptResolver = null;
+
+function askInput(title, placeholder = "", defaultValue = "", okText = "Confirm") {
+  document.getElementById("prompt-title").textContent = title;
+  const inp = document.getElementById("prompt-input");
+  inp.placeholder = placeholder;
+  inp.value = defaultValue;
+  document.getElementById("prompt-ok").textContent = okText;
+  document.getElementById("prompt-bg").style.display = "flex";
+  setTimeout(() => { inp.focus(); inp.select(); }, 20);
+  return new Promise(resolve => { promptResolver = resolve; });
+}
+
+function closePrompt(val) {
+  document.getElementById("prompt-bg").style.display = "none";
+  if (promptResolver) { const r = promptResolver; promptResolver = null; r(val); }
+}
+
+function submitPrompt() {
+  closePrompt(document.getElementById("prompt-input").value);
+}
+
+document.getElementById("prompt-input").addEventListener("keydown", (e) => {
+  if (e.key === "Enter") submitPrompt();
+  if (e.key === "Escape") closePrompt(null);
+});
+
+function startAutoScroll() {
+  if (autoScrollTimer) return;
+  autoScrollTimer = setInterval(() => {
+    if (!newThread && !activeDrag && !isDragging) {
+      stopAutoScroll();
+      return;
+    }
+    const edge = 72;
+    let dy = 0;
+    if (lastClientY < edge) dy = -Math.round((edge - lastClientY) * 0.32);
+    else if (lastClientY > window.innerHeight - edge) {
+      dy = Math.round((lastClientY - (window.innerHeight - edge)) * 0.32);
+    }
+    if (dy !== 0) {
+      window.scrollBy(0, dy);
+      updateLiveThread();
+    }
+  }, 16);
+}
+
+function stopAutoScroll() {
+  if (autoScrollTimer) { clearInterval(autoScrollTimer); autoScrollTimer = null; }
+}
+
+function escHtml(s) {
+  return s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
+}
+
+function highlightCpp(line) {
+  const esc = escHtml(line);
+  const trimmed = line.trim();
+  if (trimmed.startsWith("//")) return `<span class="tok-cmt">${esc}</span>`;
+  if (trimmed.startsWith("#")) return `<span class="tok-pre">${esc}</span>`;
+
+  let codePart = esc;
+  let commentPart = "";
+  let inStr = false;
+  for (let i = 0; i < esc.length; i++) {
+    if (esc[i] === '"' && esc[i - 1] !== "\\") inStr = !inStr;
+    if (!inStr && esc[i] === "/" && esc[i + 1] === "/") {
+      codePart = esc.slice(0, i);
+      commentPart = `<span class="tok-cmt">${esc.slice(i)}</span>`;
+      break;
+    }
+  }
+
+  const re = /(&quot;[^&]*?&quot;|"(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*')|\b(class|struct|enum|namespace|public|private|protected|virtual|override|const|constexpr|static|inline|return|if|else|for|while|do|switch|case|break|continue|new|delete|nullptr|true|false|using|typedef|template|typename|auto|bool|void|int|float|double|char|unsigned|signed|size_t|uint32_t|int32_t|vec2|vec3|vec4|mat4|GLuint|GLenum|GLint|GLfloat)\b|\b([A-Za-z_]\w*)(?=\s*\()|\b(\d+(?:\.\d+)?f?)\b/g;
+
+  const colored = codePart.replace(re, (m, str, kw, fn, num) => {
+    if (str) return `<span class="tok-str">${m}</span>`;
+    if (kw) {
+      const types = /^(bool|void|int|float|double|char|unsigned|signed|size_t|uint32_t|int32_t|vec2|vec3|vec4|mat4|GLuint|GLenum|GLint|GLfloat)$/;
+      return `<span class="${types.test(kw) ? "tok-type" : "tok-kw"}">${m}</span>`;
+    }
+    if (fn) return `<span class="tok-fn">${m}</span>`;
+    if (num) return `<span class="tok-num">${m}</span>`;
+    return m;
+  });
+
+  return colored + commentPart;
+}
+
+function hasParentBox(box) {
+  return state.boxes.some(other =>
+    other.id !== box.id &&
+    other.startLine <= box.startLine &&
+    other.endLine >= box.endLine &&
+    (other.endLine - other.startLine) > (box.endLine - box.startLine)
+  );
+}
+
+function getBoxColor(box) {
+  if (!box) return DEFAULT_COLOR;
+  if (box.color) return box.color;
+  const depth = state.depths[box.startLine - 1] || 0;
+  return (depth > 0 && !hasParentBox(box)) ? ORPHAN_COLOR : DEFAULT_COLOR;
+}
+
+function getBoxById(id) {
+  return state.boxes.find(b => b.id === id);
+}
+
+function getArrowById(id) {
+  return (state.arrows || []).find(a => a.id === id);
+}
+
+function getBoxAnchor(boxId, side) {
+  const ws = document.getElementById("workspace").getBoundingClientRect();
+  const el = document.querySelector(`.box[data-id="${boxId}"]`);
+  if (!el) return null;
+  const r = el.getBoundingClientRect();
+  return {
+    x: (side === "left" ? r.left : r.right) - ws.left,
+    y: r.top + r.height / 2 - ws.top,
+  };
+}
+
+function ensureMarker(defs, color) {
+  const id = "ah_" + color.replace("#", "");
+  if (defs.querySelector("#" + id)) return id;
+  const m = document.createElementNS("http://www.w3.org/2000/svg", "marker");
+  m.setAttribute("id", id);
+  m.setAttribute("markerWidth", "8");
+  m.setAttribute("markerHeight", "6");
+  m.setAttribute("refX", "7");
+  m.setAttribute("refY", "3");
+  m.setAttribute("orient", "auto");
+  const poly = document.createElementNS("http://www.w3.org/2000/svg", "polygon");
+  poly.setAttribute("points", "0 0, 8 3, 0 6");
+  poly.setAttribute("fill", color);
+  m.appendChild(poly);
+  defs.appendChild(m);
+  return id;
+}
+
+function buildCurve(pts) {
+  if (pts.length < 2) return { d: "", mx: 0, my: 0 };
+
+  if (pts.length === 2) {
+    const [p1, p2] = pts;
+    const dy = Math.abs(p2.y - p1.y);
+    const bend = Math.max(56, Math.min(160, dy * 0.45 + 44));
+    const c1x = p1.x + bend;
+    const c2x = p2.x + bend;
+    return {
+      d: `M ${p1.x} ${p1.y} C ${c1x} ${p1.y}, ${c2x} ${p2.y}, ${p2.x} ${p2.y}`,
+      mx: (p1.x + c1x + c2x + p2.x) / 4,
+      my: (p1.y + p1.y + p2.y + p2.y) / 4,
+    };
+  }
+
+  const n = pts.length;
+  const segLens = [];
+  for (let i = 0; i < n - 1; i++) {
+    segLens.push(Math.hypot(pts[i + 1].x - pts[i].x, pts[i + 1].y - pts[i].y) || 1);
+  }
+
+  const tangents = [];
+  for (let i = 0; i < n; i++) {
+    if (i === 0) {
+      // Smoothly exit origin: follow the arc direction if pulled below/back
+      const next = pts[1];
+      const curr = pts[0];
+      if (next.x >= curr.x) {
+        tangents.push({ x: 1, y: 0 });
+      } else {
+        const dx = next.x - curr.x;
+        const dy = next.y - curr.y;
+        const len = Math.hypot(dx, dy) || 1;
+        tangents.push({ x: dx / len, y: dy / len });
+      }
+    } else if (i === n - 1) {
+      // Approach target cleanly along the incoming curve angle
+      const prev = pts[n - 2];
+      const curr = pts[n - 1];
+      const dx = curr.x - prev.x;
+      const dy = curr.y - prev.y;
+      const len = Math.hypot(dx, dy) || 1;
+      tangents.push({ x: dx / len, y: dy / len });
+    } else {
+      const pPrev = pts[i - 1], pCurr = pts[i], pNext = pts[i + 1];
+      const d1 = segLens[i - 1];
+      const d2 = segLens[i];
+      const tx = ((pCurr.x - pPrev.x) / d1) * Math.sqrt(d2) + ((pNext.x - pCurr.x) / d2) * Math.sqrt(d1);
+      const ty = ((pCurr.y - pPrev.y) / d1) * Math.sqrt(d2) + ((pNext.y - pCurr.y) / d2) * Math.sqrt(d1);
+      const len = Math.hypot(tx, ty) || 1;
+      tangents.push({ x: tx / len, y: ty / len });
+    }
+  }
+
+  let d = `M ${pts[0].x} ${pts[0].y}`;
+  for (let i = 0; i < n - 1; i++) {
+    const p1 = pts[i];
+    const p2 = pts[i + 1];
+    const segLen = segLens[i];
+
+    // No hard 36px minimum floor—prevents bottom/origin clamping on tight arcs
+    const h1 = Math.min(130, segLen * 0.38);
+    const h2 = Math.min(130, segLen * 0.38);
+
+    const cp1x = p1.x + tangents[i].x * h1;
+    const cp1y = p1.y + tangents[i].y * h1;
+    const cp2x = p2.x - tangents[i + 1].x * h2;
+    const cp2y = p2.y - tangents[i + 1].y * h2;
+
+    d += ` C ${cp1x} ${cp1y}, ${cp2x} ${cp2y}, ${p2.x} ${p2.y}`;
+  }
+
+  const mid = pts[Math.floor(n / 2)];
+  return { d, mx: mid.x, my: mid.y };
+}
+
+function nearestSeg(pts, p) {
+  let idx = 0, best = Infinity;
+  for (let i = 0; i < pts.length - 1; i++) {
+    const a = pts[i], b = pts[i + 1];
+    const dx = b.x - a.x, dy = b.y - a.y;
+    const len2 = dx * dx + dy * dy || 1;
+    const t = Math.max(0, Math.min(1, ((p.x - a.x) * dx + (p.y - a.y) * dy) / len2));
+    const d = Math.hypot(p.x - (a.x + t * dx), p.y - (a.y + t * dy));
+    if (d < best) { best = d; idx = i; }
+  }
+  return idx;
+}
+
+function segOffsetHandle(a, b, offset = 18) {
+  const mx = (a.x + b.x) / 2;
+  const my = (a.y + b.y) / 2;
+  const dx = b.x - a.x, dy = b.y - a.y;
+  const len = Math.hypot(dx, dy) || 1;
+  return {
+    mx: Math.round(mx),
+    my: Math.round(my),
+    ox: Math.round(mx + (-dy / len) * offset),
+    oy: Math.round(my + (dx / len) * offset),
+  };
+}
+
+function persistArrow(arr) {
+  return fetch("/api/arrow/update", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ id: arr.id, points: arr.points }),
+  });
+}
+
+function updateThreadBar() {
+  const bar = document.getElementById("thread-bar");
+  const arr = getArrowById(selectedArrowId);
+  if (!arr) { bar.style.display = "none"; return; }
+  document.getElementById("thread-label-input").value = arr.label || "";
+  bar.style.display = "flex";
+}
+
+async function saveThreadLabel() {
+  const arr = getArrowById(selectedArrowId);
+  if (!arr) return;
+  const label = document.getElementById("thread-label-input").value.trim();
+  arr.label = label;
+  await fetch("/api/arrow/update", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ id: arr.id, label }),
+  });
+}
+
+async function clearThreadPoints() {
+  const arr = getArrowById(selectedArrowId);
+  if (!arr) return;
+  arr.points = [];
+  drawArrows();
+  await persistArrow(arr);
+}
+
+async function deleteSelectedThread() {
+  if (!selectedArrowId) return;
+  const id = selectedArrowId;
+  selectedArrowId = null;
+  updateThreadBar();
+  await fetch("/api/arrow/delete", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ id }),
+  });
+}
+
+// Fast in-place SVG update while dragging (zero DOM tear-down)
+function updateLiveThread() {
+  const ws = document.getElementById("workspace").getBoundingClientRect();
+
+  if (newThread) {
+    const p1 = getBoxAnchor(newThread.fromId, newThread.side);
+    if (!p1) return;
+    const p2 = { x: lastClientX - ws.left, y: lastClientY - ws.top };
+    newThread.previewEl.setAttribute("d", buildCurve([p1, p2]).d);
+    return;
+  }
+
+  if (!activeDrag) return;
+  const arr = getArrowById(activeDrag.arrowId);
+  if (!arr) return;
+
+  const movedDist = Math.hypot(lastClientX - activeDrag.startX, lastClientY - activeDrag.startY);
+  if (movedDist > 3) activeDrag.moved = true;
+  if (!activeDrag.moved) return;
+
+  const nx = Math.round(lastClientX - ws.left);
+  const ny = Math.round(lastClientY - ws.top);
+  arr.points = Array.isArray(arr.points) ? arr.points : [];
+
+  if (activeDrag.mode === "bend" && activeDrag.index === -1) {
+    // Walk left and right to the nearest real (non-temp) pinned dots
+    let left = activeDrag.segIdx - 1;
+    while (left >= 0 && arr.points[left].temp) left--;
+    let right = activeDrag.segIdx;
+    while (right < arr.points.length && arr.points[right].temp) right++;
+
+    const tempIdx = arr.points.findIndex((p, i) => p.temp && i > left && i < right);
+    if (tempIdx !== -1) {
+      arr.points[tempIdx] = { x: nx, y: ny, temp: true };
+      activeDrag.index = tempIdx;
+    } else {
+      arr.points.splice(activeDrag.segIdx, 0, { x: nx, y: ny, temp: true });
+      activeDrag.index = activeDrag.segIdx;
+    }
+  } else if (arr.points[activeDrag.index]) {
+    const keepTemp = activeDrag.mode === "bend" || arr.points[activeDrag.index].temp;
+    arr.points[activeDrag.index] = keepTemp ? { x: nx, y: ny, temp: true } : { x: nx, y: ny };
+  }
+
+  const g = document.querySelector(`.arrow-group[data-id="${arr.id}"]`);
+  if (!g) return;
+  const p1 = getBoxAnchor(arr.from, "right");
+  const p2 = getBoxAnchor(arr.to, "right");
+  if (!p1 || !p2) return;
+
+  const allPts = [p1, ...arr.points, p2];
+  const { d, mx, my } = buildCurve(allPts);
+  g.querySelector(".arrow-path")?.setAttribute("d", d);
+  g.querySelector(".arrow-hit")?.setAttribute("d", d);
+
+  if (activeDrag.mode === "wp") {
+    const wpEl = g.querySelector(`.arrow-wp[data-idx="${activeDrag.index}"]`);
+    if (wpEl) {
+      wpEl.setAttribute("cx", nx);
+      wpEl.setAttribute("cy", ny);
+    }
+  }
+
+  g.querySelectorAll(".arrow-mid").forEach((mid, i) => {
+    if (!allPts[i] || !allPts[i + 1]) return;
+    const h = segOffsetHandle(allPts[i], allPts[i + 1]);
+    mid.setAttribute("cx", h.ox);
+    mid.setAttribute("cy", h.oy);
+  });
+
+  const txt = g.querySelector(".arrow-label");
+  const bg = g.querySelector(".arrow-label-bg");
+  if (txt && bg) {
+    const w = Number(bg.getAttribute("width")) || 0;
+    bg.setAttribute("x", mx - w / 2);
+    bg.setAttribute("y", my - 9);
+    txt.setAttribute("x", mx);
+    txt.setAttribute("y", my + 3);
+  }
+}
+
+function drawArrows() {
+  const svg = document.getElementById("arrow-layer");
+  const defs = document.getElementById("arrow-defs");
+  const ws = document.getElementById("workspace");
+  svg.setAttribute("width", ws.scrollWidth);
+  svg.setAttribute("height", ws.scrollHeight);
+
+  svg.querySelectorAll(".arrow-group").forEach(n => n.remove());
+
+  for (const arr of (state.arrows || [])) {
+    const fromBox = getBoxById(arr.from);
+    const p1 = getBoxAnchor(arr.from, "right");
+    const p2 = getBoxAnchor(arr.to, "right");
+    if (!p1 || !p2) continue;
+
+    const color = getBoxColor(fromBox);
+    const markerId = ensureMarker(defs, color);
+    const pts = Array.isArray(arr.points) ? arr.points : [];
+    const allPts = [p1, ...pts, p2];
+    const { d, mx, my } = buildCurve(allPts);
+
+    const g = document.createElementNS("http://www.w3.org/2000/svg", "g");
+    g.classList.add("arrow-group");
+    if (selectedArrowId === arr.id) g.classList.add("selected-arrow");
+    g.dataset.id = arr.id;
+    g.dataset.from = arr.from;
+    g.dataset.to = arr.to;
+
+    const path = document.createElementNS("http://www.w3.org/2000/svg", "path");
+    path.setAttribute("d", d);
+    path.setAttribute("class", "arrow-path");
+    path.setAttribute("stroke", color);
+    path.setAttribute("marker-end", `url(#${markerId})`);
+    g.appendChild(path);
+
+    // Wide hit target: single-click selects, drag & hold bends invisibly (no new dot)
+    const hit = document.createElementNS("http://www.w3.org/2000/svg", "path");
+    hit.setAttribute("d", d);
+    hit.setAttribute("class", "arrow-hit");
+    hit.onmousedown = (e) => {
+      if (e.button !== 0) return;
+      e.stopPropagation();
+      e.preventDefault();
+      const wsRect = ws.getBoundingClientRect();
+      const clickPt = {
+        x: Math.round(e.clientX - wsRect.left),
+        y: Math.round(e.clientY - wsRect.top),
+      };
+      activeDrag = {
+        mode: "bend",
+        arrowId: arr.id,
+        segIdx: nearestSeg(allPts, clickPt),
+        index: -1,
+        moved: false,
+        startX: e.clientX,
+        startY: e.clientY,
+      };
+      startAutoScroll();
+    };
+    g.appendChild(hit);
+
+    // Fixed offset dotted "+" handle per segment: single-click pins a real solid dot
+    for (let i = 0; i < allPts.length - 1; i++) {
+      const h = segOffsetHandle(allPts[i], allPts[i + 1]);
+      const mid = document.createElementNS("http://www.w3.org/2000/svg", "circle");
+      mid.setAttribute("cx", h.ox);
+      mid.setAttribute("cy", h.oy);
+      mid.setAttribute("r", 5);
+      mid.setAttribute("stroke", color);
+      mid.setAttribute("class", "arrow-mid");
+      mid.onclick = async (e) => {
+        e.stopPropagation();
+        const updated = [...pts];
+        updated.splice(i, 0, { x: h.mx, y: h.my });
+        arr.points = updated;
+        selectedArrowId = arr.id;
+        updateThreadBar();
+        drawArrows();
+        await persistArrow(arr);
+      };
+      g.appendChild(mid);
+    }
+
+    // Real pinned waypoints (skip invisible temp bends)
+    pts.forEach((pt, idx) => {
+      if (pt.temp) return;
+      const c = document.createElementNS("http://www.w3.org/2000/svg", "circle");
+      c.setAttribute("cx", pt.x);
+      c.setAttribute("cy", pt.y);
+      c.setAttribute("r", 5.5);
+      c.setAttribute("stroke", color);
+      c.setAttribute("class", "arrow-wp");
+      c.dataset.idx = idx;
+
+      c.onmousedown = (e) => {
+        if (e.detail >= 2) return; // Keep double-click free for deletion
+        e.stopPropagation();
+        e.preventDefault();
+
+        // Remove any invisible temp bends on the segments touching this pinned dot
+        let newIdx = idx;
+        const cleaned = [];
+        for (let i = 0; i < arr.points.length; i++) {
+          const p = arr.points[i];
+          if (p.temp && (i === idx - 1 || i === idx + 1)) {
+            if (i < idx) newIdx--;
+            continue;
+          }
+          cleaned.push(p);
+        }
+        arr.points = cleaned;
+        c.dataset.idx = newIdx;
+
+        activeDrag = {
+          mode: "wp",
+          arrowId: arr.id,
+          index: newIdx,
+          moved: false,
+          startX: e.clientX,
+          startY: e.clientY,
+        };
+        selectedArrowId = arr.id;
+        c.classList.add("dragging");
+        startAutoScroll();
+        updateThreadBar();
+      };
+
+      c.ondblclick = async (e) => {
+        e.stopPropagation();
+        e.preventDefault();
+        activeDrag = null;
+        // Remove the pinned dot and any temp bends left on the merged segment
+        const next = pts.filter((p, i) => {
+          if (i === idx) return false;
+          if (p.temp && (i === idx - 1 || i === idx + 1)) return false;
+          return true;
+        });
+        arr.points = next;
+        drawArrows();
+        await persistArrow(arr);
+      };
+
+      g.appendChild(c);
+    });
+
+    if (arr.label) {
+      const padX = 6;
+      const w = arr.label.length * 6.5 + padX * 2;
+      const bg = document.createElementNS("http://www.w3.org/2000/svg", "rect");
+      bg.setAttribute("x", mx - w / 2);
+      bg.setAttribute("y", my - 9);
+      bg.setAttribute("width", w);
+      bg.setAttribute("height", 17);
+      bg.setAttribute("stroke", color);
+      bg.setAttribute("class", "arrow-label-bg");
+      g.appendChild(bg);
+
+      const txt = document.createElementNS("http://www.w3.org/2000/svg", "text");
+      txt.setAttribute("x", mx);
+      txt.setAttribute("y", my + 3);
+      txt.setAttribute("fill", color);
+      txt.setAttribute("class", "arrow-label");
+      txt.textContent = arr.label;
+      txt.onclick = (e) => {
+        e.stopPropagation();
+        selectedArrowId = arr.id;
+        updateThreadBar();
+        drawArrows();
+        document.getElementById("thread-label-input").focus();
+      };
+      g.appendChild(txt);
+    }
+
+    svg.appendChild(g);
+  }
+
+  applyHoverFocus();
+}
+
+function applyHoverFocus() {
+  const boxes = document.querySelectorAll(".box");
+  const groups = document.querySelectorAll(".arrow-group");
+
+  if (!hoveredBoxId) {
+    boxes.forEach(b => b.classList.remove("dimmed", "connected"));
+    groups.forEach(g => {
+      g.querySelectorAll(".arrow-path").forEach(p => p.classList.remove("dimmed", "active"));
+      g.querySelectorAll(".arrow-label, .arrow-label-bg").forEach(el => el.classList.remove("dimmed"));
+    });
+    return;
+  }
+
+  const connected = new Set([hoveredBoxId]);
+  groups.forEach(g => {
+    const f = g.dataset.from, t = g.dataset.to;
+    const isHit = f === hoveredBoxId || t === hoveredBoxId;
+    if (isHit) { connected.add(f); connected.add(t); }
+    g.querySelectorAll(".arrow-path").forEach(p => {
+      p.classList.toggle("active", isHit);
+      p.classList.toggle("dimmed", !isHit);
+    });
+    g.querySelectorAll(".arrow-label, .arrow-label-bg").forEach(el => {
+      el.classList.toggle("dimmed", !isHit);
+    });
+  });
+
+  boxes.forEach(b => {
+    const id = b.dataset.id;
+    const isConn = connected.has(id);
+    b.classList.toggle("dimmed", !isConn);
+    b.classList.toggle("connected", isConn && id !== hoveredBoxId);
+  });
+}
+
+function applySelectionClasses(selector, start, end) {
+  document.querySelectorAll(selector).forEach(el => {
+    const n = Number(el.dataset.line);
+    const hit = start !== null && end !== null && n >= start && n <= end;
+    el.classList.toggle("selected", hit);
+  });
+}
+
+function attachBoxInteractions(el, box) {
+  el.dataset.id = box.id;
+  el.style.setProperty("--box-color", getBoxColor(box));
+  el.ondblclick = () => openModal(box);
+
+  el.onmouseenter = () => {
+    if (newThread && newThread.fromId !== box.id) {
+      el.classList.add("drop-target");
+    } else if (!newThread && !activeDrag) {
+      hoveredBoxId = box.id;
+      applyHoverFocus();
+    }
+  };
+  el.onmouseleave = () => {
+    el.classList.remove("drop-target");
+    if (!newThread && !activeDrag) {
+      hoveredBoxId = null;
+      applyHoverFocus();
+    }
+  };
+
+  // Only create the right-side connector dot
+  const port = document.createElement("div");
+  port.className = "port port-right";
+  port.title = "Drag to another node to thread";
+  port.onmousedown = (e) => {
+    e.stopPropagation();
+    e.preventDefault();
+    const svg = document.getElementById("arrow-layer");
+    const previewEl = document.createElementNS("http://www.w3.org/2000/svg", "path");
+    previewEl.setAttribute("class", "arrow-preview");
+    previewEl.setAttribute("stroke", getBoxColor(box));
+    svg.appendChild(previewEl);
+    newThread = { fromId: box.id, side: "right", previewEl };
+    hoveredBoxId = null;
+    applyHoverFocus();
+    startAutoScroll();
+  };
+  el.appendChild(port);
+}
+
+document.addEventListener("mousemove", (e) => {
+  lastClientX = e.clientX;
+  lastClientY = e.clientY;
+  if (newThread || activeDrag) updateLiveThread();
+});
+
+document.addEventListener("mouseup", async (e) => {
+  stopAutoScroll();
+  if (isDragging) { isDragging = false; updateActionBar(); }
+  if (isModalDragging) { isModalDragging = false; updateModalActionBar(); }
+
+  if (activeDrag) {
+    const d = activeDrag;
+    activeDrag = null;
+    const arr = getArrowById(d.arrowId);
+    if (!arr) return;
+
+    if (!d.moved && d.mode === "bend") {
+      // Pure single-click on thread -> toggle select
+      selectedArrowId = (selectedArrowId === arr.id) ? null : arr.id;
+      updateThreadBar();
+      drawArrows();
+      return;
+    }
+
+    if (d.moved) {
+      drawArrows();
+      await persistArrow(arr);
+    }
+    return;
+  }
+
+  if (newThread) {
+    const { fromId, previewEl } = newThread;
+    newThread = null;
+    previewEl.remove();
+    document.querySelectorAll(".box.drop-target").forEach(b => b.classList.remove("drop-target"));
+
+    const targetBox = e.target.closest?.(".box");
+    const toId = targetBox?.dataset?.id;
+    if (toId && toId !== fromId) {
+      const label = await askInput("Thread label (optional)", "e.g. read-only state", "", "Connect");
+      if (label === null) return;
+      await fetch("/api/arrow", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          from: fromId,
+          to: toId,
+          label: label.trim(),
+          points: [],
+        }),
+      });
+    }
+  }
+});
+
+document.addEventListener("click", (e) => {
+  if (
+    selectedArrowId &&
+    !e.target.closest?.(".arrow-group") &&
+    !e.target.closest?.("#thread-bar")
+  ) {
+    selectedArrowId = null;
+    updateThreadBar();
+    drawArrows();
+  }
+});
+
+function render() {
+  document.getElementById("file-title").textContent = "ArchMap — " + state.fileName;
+  const canvas = document.getElementById("canvas");
+  canvas.innerHTML = "";
+
+  const sorted = [...state.boxes].sort((a, b) =>
+    a.startLine - b.startLine || (b.endLine - b.startLine) - (a.endLine - a.startLine)
+  );
+
+  let i = 1;
+  while (i <= state.lines.length) {
+    const box = sorted.find(b => b.startLine === i);
+    if (box) {
+      const depth = state.depths[box.startLine - 1] || 0;
+      const isOrphan = depth > 0 && !hasParentBox(box);
+      const el = document.createElement("div");
+      el.className = "box" + (isOrphan ? " orphan" : "");
+      el.style.marginLeft = (depth * 28) + "px";
+      el.innerHTML = `
+        <div class="box-meta">
+          <span>L${box.startLine}–L${box.endLine} · depth ${depth}</span>
+          <span class="box-tag">${isOrphan ? "orphan" : "node"}</span>
+        </div>
+        <div class="box-comment"></div>
+      `;
+      el.querySelector(".box-comment").textContent = box.comment;
+      attachBoxInteractions(el, box);
+      canvas.appendChild(el);
+
+      const children = sorted.filter(c =>
+        c.id !== box.id && c.startLine > box.startLine && c.endLine <= box.endLine
+      );
+      let prevEnd = box.startLine;
+      for (const child of children) {
+        if (child.startLine <= prevEnd) continue;
+        const cDepth = state.depths[child.startLine - 1] || (depth + 1);
+        const cEl = document.createElement("div");
+        cEl.className = "box";
+        cEl.style.marginLeft = (cDepth * 28) + "px";
+        cEl.innerHTML = `
+          <div class="box-meta">
+            <span>L${child.startLine}–L${child.endLine} · depth ${cDepth}</span>
+            <span class="box-tag">child</span>
+          </div>
+          <div class="box-comment"></div>
+        `;
+        cEl.querySelector(".box-comment").textContent = child.comment;
+        attachBoxInteractions(cEl, child);
+        canvas.appendChild(cEl);
+        prevEnd = child.endLine;
+      }
+
+      i = box.endLine + 1;
+      continue;
+    }
+
+    const row = document.createElement("div");
+    const isSel = selStart !== null && selEnd !== null && i >= selStart && i <= selEnd;
+    row.className = "code-line" + (isSel ? " selected" : "");
+    row.dataset.line = i;
+
+    const lnum = document.createElement("span");
+    lnum.className = "lnum";
+    lnum.textContent = i;
+
+    const ltext = document.createElement("span");
+    ltext.className = "ltext";
+    ltext.innerHTML = highlightCpp(state.lines[i - 1]);
+
+    row.appendChild(lnum);
+    row.appendChild(ltext);
+
+    const lineNum = i;
+    row.onmousedown = (e) => {
+      if (e.button !== 0 || newThread) return;
+      if (e.shiftKey && selStart !== null) {
+        selEnd = Math.max(selStart, lineNum);
+        selStart = Math.min(selStart, lineNum);
+        applySelectionClasses("#canvas .code-line", selStart, selEnd);
+        updateActionBar();
+        return;
+      }
+      isDragging = true;
+      dragAnchor = lineNum;
+      selStart = lineNum;
+      selEnd = lineNum;
+      startAutoScroll();
+      applySelectionClasses("#canvas .code-line", selStart, selEnd);
+      updateActionBar();
+    };
+    row.onmouseenter = () => {
+      if (!isDragging || newThread) return;
+      selStart = Math.min(dragAnchor, lineNum);
+      selEnd = Math.max(dragAnchor, lineNum);
+      applySelectionClasses("#canvas .code-line", selStart, selEnd);
+      updateActionBar();
+    };
+
+    canvas.appendChild(row);
+    i++;
+  }
+
+  updateThreadBar();
+  requestAnimationFrame(drawArrows);
+}
+
+window.addEventListener("resize", () => requestAnimationFrame(drawArrows));
+
+function updateActionBar() {
+  const bar = document.getElementById("action-bar");
+  if (selStart !== null && selEnd !== null) {
+    bar.style.display = "flex";
+    document.getElementById("sel-label").textContent =
+      selStart === selEnd ? `Line ${selStart}` : `Lines ${selStart}–${selEnd}`;
+  } else {
+    bar.style.display = "none";
+  }
+}
+
+function clearSelection() {
+  selStart = null; selEnd = null;
+  updateActionBar();
+  applySelectionClasses("#canvas .code-line", null, null);
+}
+
+function updateModalActionBar() {
+  const bar = document.getElementById("modal-sel-bar");
+  if (modalSelStart !== null && modalSelEnd !== null) {
+    bar.style.display = "flex";
+    document.getElementById("modal-sel-label").textContent =
+      modalSelStart === modalSelEnd ? `L${modalSelStart}` : `L${modalSelStart}–L${modalSelEnd}`;
+  } else {
+    bar.style.display = "none";
+  }
+}
+
+function clearModalSelection() {
+  modalSelStart = null; modalSelEnd = null;
+  updateModalActionBar();
+  applySelectionClasses("#modal-code .code-line", null, null);
+}
+
+async function promptCollapse(start, end, fromModal) {
+  if (start === null || end === null) return;
+  const comment = await askInput(
+    `Summary for lines ${start}–${end}`,
+    "What does this section do?",
+    "",
+    fromModal ? "Extract" : "Collapse"
+  );
+  if (comment === null) return;
+  await fetch("/api/box", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ startLine: start, endLine: end, comment }),
+  });
+  if (fromModal) clearModalSelection();
+  else clearSelection();
+}
+
+function renderSwatches() {
+  const row = document.getElementById("swatch-row");
+  row.innerHTML = "";
+  PALETTE.forEach(hex => {
+    const s = document.createElement("div");
+    s.className = "swatch" + (activeBoxColor === hex ? " active" : "");
+    s.style.background = hex;
+    s.title = hex === DEFAULT_COLOR ? "Default blue" : hex;
+    s.onclick = () => {
+      activeBoxColor = hex;
+      renderSwatches();
+    };
+    row.appendChild(s);
+  });
+}
+
+function openModal(box) {
+  activeBox = box;
+  activeBoxColor = getBoxColor(box);
+  modalSelStart = null; modalSelEnd = null;
+  updateModalActionBar();
+
+  document.getElementById("modal-title").textContent = `Lines ${box.startLine}–${box.endLine}`;
+  document.getElementById("modal-comment").value = box.comment;
+  renderSwatches();
+
+  const container = document.getElementById("modal-code");
+  container.innerHTML = "";
+  for (let lineNum = box.startLine; lineNum <= box.endLine; lineNum++) {
+    const row = document.createElement("div");
+    row.className = "code-line";
+    row.dataset.line = lineNum;
+
+    const lnum = document.createElement("span");
+    lnum.className = "lnum";
+    lnum.textContent = lineNum;
+
+    const ltext = document.createElement("span");
+    ltext.className = "ltext";
+    ltext.innerHTML = highlightCpp(state.lines[lineNum - 1] ?? "");
+
+    row.appendChild(lnum);
+    row.appendChild(ltext);
+
+    row.onmousedown = (e) => {
+      if (e.button !== 0) return;
+      if (e.shiftKey && modalSelStart !== null) {
+        modalSelEnd = Math.max(modalSelStart, lineNum);
+        modalSelStart = Math.min(modalSelStart, lineNum);
+        applySelectionClasses("#modal-code .code-line", modalSelStart, modalSelEnd);
+        updateModalActionBar();
+        return;
+      }
+      isModalDragging = true;
+      modalDragAnchor = lineNum;
+      modalSelStart = lineNum;
+      modalSelEnd = lineNum;
+      applySelectionClasses("#modal-code .code-line", modalSelStart, modalSelEnd);
+      updateModalActionBar();
+    };
+    row.onmouseenter = () => {
+      if (!isModalDragging) return;
+      modalSelStart = Math.min(modalDragAnchor, lineNum);
+      modalSelEnd = Math.max(modalDragAnchor, lineNum);
+      applySelectionClasses("#modal-code .code-line", modalSelStart, modalSelEnd);
+      updateModalActionBar();
+    };
+
+    container.appendChild(row);
+  }
+
+  document.getElementById("modal-bg").style.display = "flex";
+}
+
+function closeModal() {
+  activeBox = null;
+  clearModalSelection();
+  document.getElementById("modal-bg").style.display = "none";
+}
+
+async function saveActiveBox() {
+  if (!activeBox) return;
+  const comment = document.getElementById("modal-comment").value;
+  await fetch("/api/box/update", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ id: activeBox.id, comment, color: activeBoxColor }),
+  });
+  closeModal();
+}
+
+async function deleteActiveBox() {
+  if (!activeBox) return;
+  await fetch("/api/box/delete", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ id: activeBox.id }),
+  });
+  closeModal();
+}
+
+document.addEventListener("keydown", (e) => {
+  const inInput = document.activeElement?.tagName === "INPUT";
+  if (e.key === "Escape") {
+    closePrompt(null);
+    closeModal();
+    clearSelection();
+    selectedArrowId = null;
+    updateThreadBar();
+    drawArrows();
+  } else if (!inInput && selectedArrowId && (e.key === "Delete" || e.key === "Backspace")) {
+    e.preventDefault();
+    deleteSelectedThread();
+  }
+});
+
+fetch("/api/state").then(r => r.json()).then(data => { state = data; render(); });
+const es = new EventSource("/events");
+es.onopen = () => {
+  const s = document.getElementById("live-status");
+  s.textContent = "● live";
+  s.style.color = "#4ade80";
+};
+es.onmessage = (e) => {
+  state = JSON.parse(e.data);
+  render();
+};
+es.onerror = () => {
+  const s = document.getElementById("live-status");
+  s.textContent = "● disconnected";
+  s.style.color = "#f87171";
+};
+</script>
+</body>
+</html>
