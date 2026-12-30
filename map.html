@@ -5,6 +5,21 @@
 <title>ArchMap</title>
 <style>
   * { box-sizing: border-box; margin: 0; padding: 0; }
+  html {
+    background: #000000;
+    scrollbar-width: thin;
+    scrollbar-color: rgba(148, 163, 184, 0.35) transparent;
+  }
+  html::-webkit-scrollbar { width: 7px; }
+  html::-webkit-scrollbar-track { background: transparent; }
+  html::-webkit-scrollbar-thumb {
+    background: rgba(148, 163, 184, 0.3);
+    border-radius: 999px;
+  }
+  html::-webkit-scrollbar-thumb:hover {
+    background: rgba(148, 163, 184, 0.55);
+  }
+
   body {
     background: #000000;
     color: #d4d4d4;
@@ -29,6 +44,14 @@
   }
   .title { color: #fff; font-weight: 600; font-size: 14px; }
   .hint { color: #666; font-size: 11px; margin-left: 10px; }
+  .badge {
+    font-size: 10px;
+    padding: 2px 8px;
+    border-radius: 999px;
+    border: 1px solid #2b2b2b;
+    color: #8b949e;
+    margin-left: 8px;
+  }
   .btn {
     background: #111;
     color: #eee;
@@ -108,8 +131,9 @@
     stroke: transparent;
     stroke-width: 16;
     pointer-events: stroke;
-    cursor: pointer;
+    cursor: grab;
   }
+  .arrow-hit:active { cursor: grabbing; }
 
   .arrow-wp {
     fill: #000;
@@ -126,7 +150,6 @@
     opacity: 1;
   }
 
-  /* Faint segment-midpoint handles to split any segment like Miro */
   .arrow-mid {
     fill: #111;
     stroke-width: 1.4;
@@ -236,6 +259,7 @@
     color: var(--box-color, #4ea1ff);
   }
 
+  /* Right-side-only connector dot */
   .port {
     position: absolute;
     top: 50%;
@@ -256,7 +280,6 @@
     background: var(--box-color, #4ea1ff);
     transform: translateY(-50%) scale(1.2);
   }
-  .port-left { left: -6px; }
   .port-right { right: -6px; }
 
   #action-bar {
@@ -274,7 +297,6 @@
     z-index: 50;
   }
 
-  /* Compact Thread Inspector Bar (appears when clicking any thread) */
   #thread-bar {
     position: fixed;
     bottom: 18px;
@@ -302,7 +324,6 @@
   }
   #thread-label-input:focus { border-color: #4ea1ff; }
 
-  /* Matching Dark Modals (replaces all browser prompt() popups) */
   .modal-bg {
     position: fixed;
     inset: 0;
@@ -321,6 +342,7 @@
     flex-direction: column;
   }
   #modal { width: min(860px, 92vw); max-height: 85vh; }
+  #prompt-bg { z-index: 80; }
   #prompt-modal { width: min(440px, 92vw); padding: 14px 16px; gap: 12px; }
   #prompt-title { color: #fff; font-size: 13px; }
   #prompt-input {
@@ -391,7 +413,8 @@
 <header>
   <div>
     <span class="title" id="file-title">ArchMap</span>
-    <span class="hint">Drag lines → Collapse · Drag ● → Thread · Click thread → Edit/Delete · Drag ○ → Route</span>
+    <span class="badge" id="parser-badge">parser</span>
+    <span class="hint">Drag lines → Collapse (@block) · Drag ● → Thread · Click thread → Edit/Delete · Drag ○ → Route</span>
   </div>
   <div>
     <span class="hint" id="live-status">● connecting</span>
@@ -421,7 +444,6 @@
   <button class="btn btn-danger" onclick="deleteSelectedThread()">Delete</button>
 </div>
 
-<!-- Styled Input Modal (replaces native browser prompt) -->
 <div class="modal-bg" id="prompt-bg" onclick="if(event.target===this) closePrompt(null)">
   <div class="modal-card" id="prompt-modal">
     <span id="prompt-title"></span>
@@ -433,7 +455,6 @@
   </div>
 </div>
 
-<!-- Node Inspector Modal -->
 <div class="modal-bg" id="modal-bg" onclick="if(event.target===this) closeModal()">
   <div class="modal-card" id="modal">
     <div id="modal-head">
@@ -446,6 +467,8 @@
     <div id="modal-controls">
       <input id="modal-comment" type="text" placeholder="Summary note..." />
       <div class="swatch-row" id="swatch-row" title="Node & origin thread color"></div>
+      <input id="modal-color-hex" type="text" maxlength="7" placeholder="#4ea1ff"
+  style="width:82px;background:#050505;color:#fff;border:1px solid #222;border-radius:4px;padding:4px 8px;font-family:inherit;font-size:12px;outline:none;" />
     </div>
     <div id="modal-code"></div>
     <div id="modal-foot">
@@ -459,6 +482,7 @@
     </div>
   </div>
 </div>
+
 <script>
 const DEFAULT_COLOR = "#4ea1ff";
 const ORPHAN_COLOR = "#ffaa44";
@@ -466,7 +490,7 @@ const PALETTE = [
   "#4ea1ff", "#4ade80", "#ffaa44", "#f472b6", "#c084fc", "#22d3ee", "#f87171"
 ];
 
-let state = { fileName: "", lines: [], depths: [], boxes: [], arrows: [] };
+let state = { fileName: "", parserMode: "brace-scanner", lines: [], depths: [], scopes: [], boxes: [], arrows: [] };
 let selStart = null, selEnd = null, isDragging = false, dragAnchor = null;
 let activeBox = null, activeBoxColor = DEFAULT_COLOR;
 let modalSelStart = null, modalSelEnd = null, isModalDragging = false, modalDragAnchor = null;
@@ -474,10 +498,10 @@ let modalSelStart = null, modalSelEnd = null, isModalDragging = false, modalDrag
 // Clean Thread Engine State
 let hoveredBoxId = null;
 let selectedArrowId = null;
-let newThread = null;   // { fromId, side, previewEl }
-let activeDrag = null;  // { mode: "wp" | "bend", arrowId, index, moved, startX, startY }
+let newThread = null;
+let activeDrag = null;
 
-// Auto-scroll state (touchpad friendly)
+// Auto-scroll state
 let lastClientX = 0, lastClientY = 0;
 let autoScrollTimer = null;
 
@@ -649,29 +673,22 @@ function buildCurve(pts) {
   const tangents = [];
   for (let i = 0; i < n; i++) {
     if (i === 0) {
-      // Smoothly exit origin: follow the arc direction if pulled below/back
-      const next = pts[1];
-      const curr = pts[0];
+      const next = pts[1], curr = pts[0];
       if (next.x >= curr.x) {
         tangents.push({ x: 1, y: 0 });
       } else {
-        const dx = next.x - curr.x;
-        const dy = next.y - curr.y;
+        const dx = next.x - curr.x, dy = next.y - curr.y;
         const len = Math.hypot(dx, dy) || 1;
         tangents.push({ x: dx / len, y: dy / len });
       }
     } else if (i === n - 1) {
-      // Approach target cleanly along the incoming curve angle
-      const prev = pts[n - 2];
-      const curr = pts[n - 1];
-      const dx = curr.x - prev.x;
-      const dy = curr.y - prev.y;
+      const prev = pts[n - 2], curr = pts[n - 1];
+      const dx = curr.x - prev.x, dy = curr.y - prev.y;
       const len = Math.hypot(dx, dy) || 1;
       tangents.push({ x: dx / len, y: dy / len });
     } else {
       const pPrev = pts[i - 1], pCurr = pts[i], pNext = pts[i + 1];
-      const d1 = segLens[i - 1];
-      const d2 = segLens[i];
+      const d1 = segLens[i - 1], d2 = segLens[i];
       const tx = ((pCurr.x - pPrev.x) / d1) * Math.sqrt(d2) + ((pNext.x - pCurr.x) / d2) * Math.sqrt(d1);
       const ty = ((pCurr.y - pPrev.y) / d1) * Math.sqrt(d2) + ((pNext.y - pCurr.y) / d2) * Math.sqrt(d1);
       const len = Math.hypot(tx, ty) || 1;
@@ -681,19 +698,13 @@ function buildCurve(pts) {
 
   let d = `M ${pts[0].x} ${pts[0].y}`;
   for (let i = 0; i < n - 1; i++) {
-    const p1 = pts[i];
-    const p2 = pts[i + 1];
-    const segLen = segLens[i];
-
-    // No hard 36px minimum floor—prevents bottom/origin clamping on tight arcs
+    const p1 = pts[i], p2 = pts[i + 1], segLen = segLens[i];
     const h1 = Math.min(130, segLen * 0.38);
     const h2 = Math.min(130, segLen * 0.38);
-
     const cp1x = p1.x + tangents[i].x * h1;
     const cp1y = p1.y + tangents[i].y * h1;
     const cp2x = p2.x - tangents[i + 1].x * h2;
     const cp2y = p2.y - tangents[i + 1].y * h2;
-
     d += ` C ${cp1x} ${cp1y}, ${cp2x} ${cp2y}, ${p2.x} ${p2.y}`;
   }
 
@@ -715,8 +726,7 @@ function nearestSeg(pts, p) {
 }
 
 function segOffsetHandle(a, b, offset = 18) {
-  const mx = (a.x + b.x) / 2;
-  const my = (a.y + b.y) / 2;
+  const mx = (a.x + b.x) / 2, my = (a.y + b.y) / 2;
   const dx = b.x - a.x, dy = b.y - a.y;
   const len = Math.hypot(dx, dy) || 1;
   return {
@@ -775,7 +785,6 @@ async function deleteSelectedThread() {
   });
 }
 
-// Fast in-place SVG update while dragging (zero DOM tear-down)
 function updateLiveThread() {
   const ws = document.getElementById("workspace").getBoundingClientRect();
 
@@ -800,7 +809,6 @@ function updateLiveThread() {
   arr.points = Array.isArray(arr.points) ? arr.points : [];
 
   if (activeDrag.mode === "bend" && activeDrag.index === -1) {
-    // Walk left and right to the nearest real (non-temp) pinned dots
     let left = activeDrag.segIdx - 1;
     while (left >= 0 && arr.points[left].temp) left--;
     let right = activeDrag.segIdx;
@@ -891,7 +899,6 @@ function drawArrows() {
     path.setAttribute("marker-end", `url(#${markerId})`);
     g.appendChild(path);
 
-    // Wide hit target: single-click selects, drag & hold bends invisibly (no new dot)
     const hit = document.createElementNS("http://www.w3.org/2000/svg", "path");
     hit.setAttribute("d", d);
     hit.setAttribute("class", "arrow-hit");
@@ -917,7 +924,6 @@ function drawArrows() {
     };
     g.appendChild(hit);
 
-    // Fixed offset dotted "+" handle per segment: single-click pins a real solid dot
     for (let i = 0; i < allPts.length - 1; i++) {
       const h = segOffsetHandle(allPts[i], allPts[i + 1]);
       const mid = document.createElementNS("http://www.w3.org/2000/svg", "circle");
@@ -939,7 +945,6 @@ function drawArrows() {
       g.appendChild(mid);
     }
 
-    // Real pinned waypoints (skip invisible temp bends)
     pts.forEach((pt, idx) => {
       if (pt.temp) return;
       const c = document.createElementNS("http://www.w3.org/2000/svg", "circle");
@@ -951,11 +956,10 @@ function drawArrows() {
       c.dataset.idx = idx;
 
       c.onmousedown = (e) => {
-        if (e.detail >= 2) return; // Keep double-click free for deletion
+        if (e.detail >= 2) return;
         e.stopPropagation();
         e.preventDefault();
 
-        // Remove any invisible temp bends on the segments touching this pinned dot
         let newIdx = idx;
         const cleaned = [];
         for (let i = 0; i < arr.points.length; i++) {
@@ -987,7 +991,6 @@ function drawArrows() {
         e.stopPropagation();
         e.preventDefault();
         activeDrag = null;
-        // Remove the pinned dot and any temp bends left on the merged segment
         const next = pts.filter((p, i) => {
           if (i === idx) return false;
           if (p.temp && (i === idx - 1 || i === idx + 1)) return false;
@@ -1099,7 +1102,7 @@ function attachBoxInteractions(el, box) {
     }
   };
 
-  // Only create the right-side connector dot
+  // Only create right-side connector dot
   const port = document.createElement("div");
   port.className = "port port-right";
   port.title = "Drag to another node to thread";
@@ -1137,7 +1140,6 @@ document.addEventListener("mouseup", async (e) => {
     if (!arr) return;
 
     if (!d.moved && d.mode === "bend") {
-      // Pure single-click on thread -> toggle select
       selectedArrowId = (selectedArrowId === arr.id) ? null : arr.id;
       updateThreadBar();
       drawArrows();
@@ -1190,6 +1192,9 @@ document.addEventListener("click", (e) => {
 
 function render() {
   document.getElementById("file-title").textContent = "ArchMap — " + state.fileName;
+  const badge = document.getElementById("parser-badge");
+  if (badge) badge.textContent = state.parserMode || "brace-scanner";
+
   const canvas = document.getElementById("canvas");
   canvas.innerHTML = "";
 
@@ -1203,13 +1208,14 @@ function render() {
     if (box) {
       const depth = state.depths[box.startLine - 1] || 0;
       const isOrphan = depth > 0 && !hasParentBox(box);
+      const srcTag = box.source === "tag" ? "@block" : (isOrphan ? "orphan" : "node");
       const el = document.createElement("div");
       el.className = "box" + (isOrphan ? " orphan" : "");
       el.style.marginLeft = (depth * 28) + "px";
       el.innerHTML = `
         <div class="box-meta">
           <span>L${box.startLine}–L${box.endLine} · depth ${depth}</span>
-          <span class="box-tag">${isOrphan ? "orphan" : "node"}</span>
+          <span class="box-tag">${srcTag}</span>
         </div>
         <div class="box-comment"></div>
       `;
@@ -1230,7 +1236,7 @@ function render() {
         cEl.innerHTML = `
           <div class="box-meta">
             <span>L${child.startLine}–L${child.endLine} · depth ${cDepth}</span>
-            <span class="box-tag">child</span>
+            <span class="box-tag">${child.source === "tag" ? "@block" : "child"}</span>
           </div>
           <div class="box-comment"></div>
         `;
@@ -1344,8 +1350,12 @@ async function promptCollapse(start, end, fromModal) {
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify({ startLine: start, endLine: end, comment }),
   });
-  if (fromModal) clearModalSelection();
-  else clearSelection();
+  if (fromModal) {
+    clearModalSelection();
+    closeModal();
+  } else {
+    clearSelection();
+  }
 }
 
 function renderSwatches() {
@@ -1362,8 +1372,20 @@ function renderSwatches() {
     };
     row.appendChild(s);
   });
+
+  const hexInput = document.getElementById("modal-color-hex");
+  if (hexInput && document.activeElement !== hexInput) {
+    hexInput.value = activeBoxColor;
+  }
 }
 
+document.getElementById("modal-color-hex").addEventListener("input", (e) => {
+  const v = e.target.value.trim();
+  if (/^#[0-9a-fA-F]{6}$/.test(v)) {
+    activeBoxColor = v.toLowerCase();
+    renderSwatches();
+  }
+});
 function openModal(box) {
   activeBox = box;
   activeBoxColor = getBoxColor(box);
