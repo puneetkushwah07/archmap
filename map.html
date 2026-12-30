@@ -9,6 +9,7 @@
     background: #000000;
     scrollbar-width: thin;
     scrollbar-color: rgba(148, 163, 184, 0.35) transparent;
+    overscroll-behavior-x: none;
   }
   html::-webkit-scrollbar { width: 7px; }
   html::-webkit-scrollbar-track { background: transparent; }
@@ -26,21 +27,24 @@
     font-family: "JetBrains Mono", "Fira Code", monospace;
     font-size: 13px;
     line-height: 1.55;
-    padding: 14px 22px 160px;
-    position: relative;
-    min-height: 100vh;
+    padding: 0;
+    height: 100vh;
+    width: 100vw;
+    overflow: hidden;
+    overscroll-behavior-x: none;
+    display: flex;
+    flex-direction: column;
   }
+
   header {
     display: flex;
     align-items: center;
     justify-content: space-between;
     border-bottom: 1px solid #222;
-    padding-bottom: 10px;
-    margin-bottom: 14px;
-    position: sticky;
-    top: 0;
+    padding: 10px 20px;
     background: #000000;
     z-index: 40;
+    flex-shrink: 0;
   }
   .title { color: #fff; font-weight: 600; font-size: 14px; }
   .hint { color: #666; font-size: 11px; margin-left: 10px; }
@@ -67,64 +71,186 @@
   .btn-primary { border-color: #4ea1ff; color: #4ea1ff; }
   .btn-danger { border-color: #ff5555; color: #ff5555; }
 
-  /* 67 / 33 Split Workspace */
+  /* Locked-height outer shell */
   #workspace {
+    --split-px: 62vw;
     position: relative;
-    display: grid;
-    grid-template-columns: 67% 33%;
-    min-height: calc(100vh - 90px);
-    align-items: start;
+    flex: 1;
+    width: 100%;
+    overflow: hidden;
   }
+
+  /* Single vertical scroll container shared by BOTH code and threads (scrolls together) */
+  #vscroll {
+    position: relative;
+    width: 100%;
+    height: 100%;
+    overflow-y: auto;
+    overflow-x: hidden;
+    overscroll-behavior-x: none;
+    scrollbar-width: thin;
+    scrollbar-color: rgba(148, 163, 184, 0.3) transparent;
+  }
+  #vscroll::-webkit-scrollbar { width: 7px; }
+  #vscroll::-webkit-scrollbar-track { background: transparent; }
+  #vscroll::-webkit-scrollbar-thumb {
+    background: rgba(148, 163, 184, 0.28);
+    border-radius: 999px;
+  }
+  #vscroll::-webkit-scrollbar-thumb:hover {
+    background: rgba(148, 163, 184, 0.52);
+  }
+
+  /* Full-height row containing Left Code, Transparent Divider, Right Routing Space */
+  #row {
+    position: relative;
+    display: flex;
+    align-items: stretch;
+    min-height: 100%;
+    width: 100%;
+  }
+
+  /* Left code & block container — stays fixed horizontally, scrolls vertically with #vscroll */
+  #canvas-pane {
+    position: relative;
+    z-index: 6;
+    flex: 0 0 var(--split-px);
+    width: var(--split-px);
+    min-width: 260px;
+    background: #000000;
+  }
+
   #canvas {
-    padding-right: 18px;
+    padding: 16px 14px 48px 20px;
     min-width: 0;
   }
-  #route-space {
+
+  /* Transparent 3-dot resizable divider (never slices threads) */
+  #split-divider {
     position: relative;
-    min-height: 100%;
-    height: 100%;
-    border-left: 1px dashed #1c1c1c;
-    background-image: radial-gradient(#1f1f1f 1px, transparent 1px);
-    background-size: 18px 18px;
+    z-index: 15;
+    flex: 0 0 12px;
+    width: 12px;
+    margin-left: -6px;
+    margin-right: -6px;
+    cursor: col-resize;
+    display: flex;
+    align-items: flex-start;
+    justify-content: center;
+    user-select: none;
+    background: transparent;
+  }
+  #split-divider::before {
+    content: "";
+    position: absolute;
+    top: 0;
+    bottom: 0;
+    left: 50%;
+    width: 1px;
+    border-left: 1px dashed #242424;
+    transform: translateX(-50%);
+    transition: border-color 0.15s ease;
     pointer-events: none;
   }
+  #split-divider:hover::before,
+  #split-divider.dragging::before {
+    border-left-color: rgba(78, 161, 255, 0.7);
+  }
+  #divider-grip {
+    position: sticky;
+    top: 42vh;
+    z-index: 35;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 4px;
+    padding: 8px 3px;
+    border-radius: 999px;
+    background: rgba(12, 12, 14, 0.92);
+    border: 1px solid #2a2a30;
+    transition: border-color 0.15s ease, background 0.15s ease;
+    pointer-events: auto;
+  }
+  #split-divider:hover #divider-grip,
+  #split-divider.dragging #divider-grip {
+    border-color: #4ea1ff;
+    background: #101622;
+  }
+  #divider-grip span {
+    width: 3px;
+    height: 3px;
+    border-radius: 50%;
+    background: #777;
+    transition: background 0.15s ease;
+  }
+  #split-divider:hover #divider-grip span,
+  #split-divider.dragging #divider-grip span {
+    background: #4ea1ff;
+  }
+
+  /* Right threading space container — X-only rigid pan (no zoom) */
+  #route-space {
+    position: relative;
+    z-index: 4;
+    flex: 1;
+    min-width: 220px;
+    min-height: 100%;
+    cursor: grab;
+    overscroll-behavior-x: none;
+    background-color: #000000;
+    background-image: radial-gradient(#1f1f1f 1px, transparent 1px);
+    background-size: 20px 20px;
+  }
+  #route-space.panning { cursor: grabbing; }
   #route-space-label {
     position: sticky;
-    top: 56px;
-    padding: 8px 12px;
+    top: 10px;
+    padding: 4px 16px;
     font-size: 10px;
     color: #3a3a3a;
     text-transform: uppercase;
     letter-spacing: 0.08em;
     user-select: none;
+    pointer-events: none;
+    z-index: 2;
   }
 
-  /* Full-workspace SVG overlay for Miro-style routed threads */
+  /* SVG thread overlay lives inside #row so it scrolls vertically WITH code */
   #arrow-layer {
     position: absolute;
     top: 0;
     left: 0;
-    width: 100%;
-    height: 100%;
     pointer-events: none;
-    z-index: 20;
+    z-index: 25;
     overflow: visible;
   }
   .arrow-path {
     fill: none;
     stroke-width: 1.8;
-    opacity: 0.65;
+    opacity: 0.72;
     pointer-events: stroke;
     cursor: pointer;
     transition: opacity 0.15s ease, stroke-width 0.15s ease;
   }
+  .arrow-stub {
+    fill: none;
+    stroke-width: 1.8;
+    opacity: 0.72;
+    pointer-events: none;
+    transition: opacity 0.15s ease, stroke-width 0.15s ease;
+  }
+  .arrow-group:hover .arrow-path,
+  .arrow-group:hover .arrow-stub,
   .arrow-path:hover,
   .arrow-path.active,
-  .arrow-group.selected-arrow .arrow-path {
+  .arrow-stub.active,
+  .arrow-group.selected-arrow .arrow-path,
+  .arrow-group.selected-arrow .arrow-stub {
     opacity: 1;
     stroke-width: 2.5;
   }
-  .arrow-path.dimmed { opacity: 0.08; }
+  .arrow-path.dimmed,
+  .arrow-stub.dimmed { opacity: 0.08; }
 
   .arrow-hit {
     fill: none;
@@ -191,13 +317,18 @@
     pointer-events: none;
   }
 
+  /* Auto-wrap code lines cleanly inside #canvas-pane */
   .code-line {
     display: flex;
+    align-items: flex-start;
     padding: 0 6px;
-    white-space: pre;
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
+    word-break: break-word;
     cursor: pointer;
     border-radius: 3px;
     user-select: none;
+    min-width: 0;
   }
   .code-line:hover { background: #121212; }
   .code-line.selected { background: #10253f; }
@@ -209,7 +340,14 @@
     user-select: none;
     flex-shrink: 0;
   }
-  .ltext { color: #c8c8c8; }
+  .ltext {
+    color: #c8c8c8;
+    min-width: 0;
+    flex: 1;
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
+    word-break: break-word;
+  }
 
   .tok-kw { color: #c792ea; }
   .tok-type { color: #82aaff; }
@@ -228,13 +366,18 @@
     cursor: pointer;
     user-select: none;
     position: relative;
-    z-index: 5;
+    z-index: 8;
     transition: opacity 0.15s ease, background 0.15s ease;
+    max-width: 100%;
+    overflow-wrap: anywhere;
   }
   .box.orphan { border-style: dashed; }
   .box:hover { background: #111; }
   .box.dimmed { opacity: 0.2; }
-  .box.connected { background: #0d131c; }
+  .box.connected {
+    background: #0d131c;
+    box-shadow: 0 0 0 1px var(--box-color, #4ea1ff);
+  }
   .box.drop-target {
     border-color: #4ade80 !important;
     background: #0b1b12;
@@ -245,6 +388,7 @@
     font-size: 11px;
     color: #666;
     margin-bottom: 4px;
+    gap: 8px;
   }
   .box-comment {
     color: #f0f0f0;
@@ -257,6 +401,7 @@
     border-radius: 999px;
     border: 1px solid var(--box-color, #4ea1ff);
     color: var(--box-color, #4ea1ff);
+    flex-shrink: 0;
   }
 
   /* Right-side-only connector dot */
@@ -271,7 +416,7 @@
     border: 1.5px solid var(--box-color, #4ea1ff);
     opacity: 0.45;
     cursor: crosshair;
-    z-index: 25;
+    z-index: 28;
     transition: opacity 0.12s ease, transform 0.12s ease, background 0.12s ease;
   }
   .box:hover .port,
@@ -281,6 +426,14 @@
     transform: translateY(-50%) scale(1.2);
   }
   .port-right { right: -6px; }
+
+  #reset-pan-btn {
+    position: fixed;
+    bottom: 18px;
+    right: 18px;
+    z-index: 48;
+    display: none;
+  }
 
   #action-bar {
     position: fixed;
@@ -414,7 +567,7 @@
   <div>
     <span class="title" id="file-title">ArchMap</span>
     <span class="badge" id="parser-badge">parser</span>
-    <span class="hint">Drag lines → Collapse (@block) · Drag ● → Thread · Click thread → Edit/Delete · Drag ○ → Route</span>
+    <span class="hint">Wheel → Scroll together · Drag right → Pan X · Drag lines → @block · Drag ● → Thread</span>
   </div>
   <div>
     <span class="hint" id="live-status">● connecting</span>
@@ -422,14 +575,36 @@
 </header>
 
 <div id="workspace">
-  <svg id="arrow-layer">
-    <defs id="arrow-defs"></defs>
-  </svg>
-  <main id="canvas"></main>
-  <aside id="route-space">
-    <div id="route-space-label">Thread routing space</div>
-  </aside>
+  <div id="vscroll">
+    <div id="row">
+      <svg id="arrow-layer">
+        <defs id="arrow-defs">
+          <clipPath id="route-clip">
+            <rect id="route-clip-rect" x="0" y="0" width="9999" height="9999"></rect>
+          </clipPath>
+        </defs>
+        <g id="stub-layer"></g>
+        <g id="route-clip-group" clip-path="url(#route-clip)">
+          <g id="route-pan-group"></g>
+        </g>
+      </svg>
+
+      <div id="canvas-pane">
+        <main id="canvas"></main>
+      </div>
+
+      <div id="split-divider" title="Drag to resize code / routing space">
+        <div id="divider-grip"><span></span><span></span><span></span></div>
+      </div>
+
+      <aside id="route-space" title="Drag left/right to pan X">
+        <div id="route-space-label">Thread routing space (drag X to pan)</div>
+      </aside>
+    </div>
+  </div>
 </div>
+
+<button id="reset-pan-btn" class="btn" onclick="resetPan()">Reset pan</button>
 
 <div id="action-bar">
   <span id="sel-label" style="font-size:12px;color:#aaa;"></span>
@@ -468,7 +643,7 @@
       <input id="modal-comment" type="text" placeholder="Summary note..." />
       <div class="swatch-row" id="swatch-row" title="Node & origin thread color"></div>
       <input id="modal-color-hex" type="text" maxlength="7" placeholder="#4ea1ff"
-  style="width:82px;background:#050505;color:#fff;border:1px solid #222;border-radius:4px;padding:4px 8px;font-family:inherit;font-size:12px;outline:none;" />
+        style="width:82px;background:#050505;color:#fff;border:1px solid #222;border-radius:4px;padding:4px 8px;font-family:inherit;font-size:12px;outline:none;" />
     </div>
     <div id="modal-code"></div>
     <div id="modal-foot">
@@ -495,15 +670,110 @@ let selStart = null, selEnd = null, isDragging = false, dragAnchor = null;
 let activeBox = null, activeBoxColor = DEFAULT_COLOR;
 let modalSelStart = null, modalSelEnd = null, isModalDragging = false, modalDragAnchor = null;
 
-// Clean Thread Engine State
+// Thread engine state
 let hoveredBoxId = null;
+let hoveredArrowId = null;
 let selectedArrowId = null;
 let newThread = null;
 let activeDrag = null;
 
-// Auto-scroll state
-let lastClientX = 0, lastClientY = 0;
-let autoScrollTimer = null;
+// Option 2: Rigid X-only pan inside clipped <g id="route-pan-group"> (no zoom, no distortion)
+// routePanX is strictly <= 0 so you never pan past the split bar into the code column
+let routePanX = 0;
+let isPanningRoute = false;
+let panStartX = 0;
+let panOriginX = 0;
+
+const workspaceEl = document.getElementById("workspace");
+const vscrollEl = document.getElementById("vscroll");
+const rowEl = document.getElementById("row");
+const canvasPaneEl = document.getElementById("canvas-pane");
+const routeSpaceEl = document.getElementById("route-space");
+const dividerEl = document.getElementById("split-divider");
+const resetPanBtn = document.getElementById("reset-pan-btn");
+const stubLayerEl = document.getElementById("stub-layer");
+const routePanGroupEl = document.getElementById("route-pan-group");
+const routeClipRectEl = document.getElementById("route-clip-rect");
+
+// Exact X position of the split bar line (center of #split-divider)
+function getSplitX() {
+  return canvasPaneEl.offsetLeft + canvasPaneEl.offsetWidth;
+}
+
+function updateClipRect() {
+  const splitX = getSplitX();
+  const h = Math.max(rowEl.scrollHeight, vscrollEl.clientHeight);
+  const w = Math.max(routeSpaceEl.clientWidth + 400, 4000);
+  routeClipRectEl.setAttribute("x", splitX);
+  routeClipRectEl.setAttribute("y", 0);
+  routeClipRectEl.setAttribute("width", w);
+  routeClipRectEl.setAttribute("height", h);
+}
+
+function updateRoutePanUI() {
+  routePanX = Math.min(0, routePanX);
+  routePanGroupEl.setAttribute("transform", `translate(${routePanX}, 0)`);
+  routeSpaceEl.style.backgroundPosition = `${routePanX}px 0px`;
+  resetPanBtn.style.display = Math.abs(routePanX) > 4 ? "inline-block" : "none";
+}
+
+function resetPan() {
+  routePanX = 0;
+  updateRoutePanUI();
+}
+
+// Listen on vscrollEl instead of routeSpaceEl so two-finger horizontal swiping works
+// even when the cursor is hovering over a selected thread, waypoint, + handle, or label.
+vscrollEl.addEventListener("wheel", (e) => {
+  const inRightPane = clientToRow(e.clientX, e.clientY).x >= getSplitX();
+  if (!inRightPane) return;
+
+  if (e.deltaX !== 0 && Math.abs(e.deltaX) >= Math.abs(e.deltaY) * 0.5) {
+    e.preventDefault();
+    routePanX = Math.min(0, routePanX - e.deltaX);
+    updateRoutePanUI();
+  }
+}, { passive: false });
+
+// Left-drag or middle-drag inside the right-side threading space pans X ONLY
+routeSpaceEl.addEventListener("mousedown", (e) => {
+  if (e.button !== 0 && e.button !== 1) return;
+  if (newThread || activeDrag) return;
+  e.preventDefault();
+  isPanningRoute = true;
+  panStartX = e.clientX;
+  panOriginX = routePanX;
+  routeSpaceEl.classList.add("panning");
+});
+
+// Resizable split divider state
+let isResizingSplit = false;
+dividerEl.addEventListener("mousedown", (e) => {
+  if (e.button !== 0) return;
+  e.stopPropagation();
+  e.preventDefault();
+  isResizingSplit = true;
+  dividerEl.classList.add("dragging");
+  document.body.style.cursor = "col-resize";
+});
+
+// Convert client coords into #row-local coords (scrolls together with code & threads)
+function clientToRow(clientX, clientY) {
+  const r = rowEl.getBoundingClientRect();
+  return {
+    x: Math.round(clientX - r.left),
+    y: Math.round(clientY - r.top),
+  };
+}
+
+// Convert client coords into rigid unpanned routing-space coords (inside route-pan-group)
+function clientToWorld(clientX, clientY) {
+  const pt = clientToRow(clientX, clientY);
+  return {
+    x: Math.round(pt.x - routePanX),
+    y: pt.y,
+  };
+}
 
 // Custom styled prompt state
 let promptResolver = null;
@@ -532,30 +802,6 @@ document.getElementById("prompt-input").addEventListener("keydown", (e) => {
   if (e.key === "Enter") submitPrompt();
   if (e.key === "Escape") closePrompt(null);
 });
-
-function startAutoScroll() {
-  if (autoScrollTimer) return;
-  autoScrollTimer = setInterval(() => {
-    if (!newThread && !activeDrag && !isDragging) {
-      stopAutoScroll();
-      return;
-    }
-    const edge = 72;
-    let dy = 0;
-    if (lastClientY < edge) dy = -Math.round((edge - lastClientY) * 0.32);
-    else if (lastClientY > window.innerHeight - edge) {
-      dy = Math.round((lastClientY - (window.innerHeight - edge)) * 0.32);
-    }
-    if (dy !== 0) {
-      window.scrollBy(0, dy);
-      updateLiveThread();
-    }
-  }, 16);
-}
-
-function stopAutoScroll() {
-  if (autoScrollTimer) { clearInterval(autoScrollTimer); autoScrollTimer = null; }
-}
 
 function escHtml(s) {
   return s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
@@ -620,13 +866,13 @@ function getArrowById(id) {
 }
 
 function getBoxAnchor(boxId, side) {
-  const ws = document.getElementById("workspace").getBoundingClientRect();
+  const rr = rowEl.getBoundingClientRect();
   const el = document.querySelector(`.box[data-id="${boxId}"]`);
   if (!el) return null;
   const r = el.getBoundingClientRect();
   return {
-    x: (side === "left" ? r.left : r.right) - ws.left,
-    y: r.top + r.height / 2 - ws.top,
+    x: (side === "left" ? r.left : r.right) - rr.left,
+    y: r.top + r.height / 2 - rr.top,
   };
 }
 
@@ -648,19 +894,18 @@ function ensureMarker(defs, color) {
   return id;
 }
 
+// Rigid curve builder in unpanned routing space (starts and ends at splitX)
 function buildCurve(pts) {
   if (pts.length < 2) return { d: "", mx: 0, my: 0 };
 
   if (pts.length === 2) {
     const [p1, p2] = pts;
     const dy = Math.abs(p2.y - p1.y);
-    const bend = Math.max(56, Math.min(160, dy * 0.45 + 44));
-    const c1x = p1.x + bend;
-    const c2x = p2.x + bend;
+    const laneX = Math.max(p1.x, p2.x) + Math.max(56, Math.min(180, dy * 0.42 + 44));
     return {
-      d: `M ${p1.x} ${p1.y} C ${c1x} ${p1.y}, ${c2x} ${p2.y}, ${p2.x} ${p2.y}`,
-      mx: (p1.x + c1x + c2x + p2.x) / 4,
-      my: (p1.y + p1.y + p2.y + p2.y) / 4,
+      d: `M ${p1.x} ${p1.y} C ${laneX} ${p1.y}, ${laneX} ${p2.y}, ${p2.x} ${p2.y}`,
+      mx: (p1.x + laneX + laneX + p2.x) / 4,
+      my: (p1.y + p2.y) / 2,
     };
   }
 
@@ -673,19 +918,9 @@ function buildCurve(pts) {
   const tangents = [];
   for (let i = 0; i < n; i++) {
     if (i === 0) {
-      const next = pts[1], curr = pts[0];
-      if (next.x >= curr.x) {
-        tangents.push({ x: 1, y: 0 });
-      } else {
-        const dx = next.x - curr.x, dy = next.y - curr.y;
-        const len = Math.hypot(dx, dy) || 1;
-        tangents.push({ x: dx / len, y: dy / len });
-      }
+      tangents.push({ x: 1, y: 0 });
     } else if (i === n - 1) {
-      const prev = pts[n - 2], curr = pts[n - 1];
-      const dx = curr.x - prev.x, dy = curr.y - prev.y;
-      const len = Math.hypot(dx, dy) || 1;
-      tangents.push({ x: dx / len, y: dy / len });
+      tangents.push({ x: -1, y: 0 });
     } else {
       const pPrev = pts[i - 1], pCurr = pts[i], pNext = pts[i + 1];
       const d1 = segLens[i - 1], d2 = segLens[i];
@@ -777,6 +1012,7 @@ async function deleteSelectedThread() {
   if (!selectedArrowId) return;
   const id = selectedArrowId;
   selectedArrowId = null;
+  hoveredArrowId = null;
   updateThreadBar();
   await fetch("/api/arrow/delete", {
     method: "POST",
@@ -785,13 +1021,11 @@ async function deleteSelectedThread() {
   });
 }
 
-function updateLiveThread() {
-  const ws = document.getElementById("workspace").getBoundingClientRect();
-
+function updateLiveThread(clientX, clientY) {
   if (newThread) {
     const p1 = getBoxAnchor(newThread.fromId, newThread.side);
     if (!p1) return;
-    const p2 = { x: lastClientX - ws.left, y: lastClientY - ws.top };
+    const p2 = clientToRow(clientX, clientY);
     newThread.previewEl.setAttribute("d", buildCurve([p1, p2]).d);
     return;
   }
@@ -800,12 +1034,13 @@ function updateLiveThread() {
   const arr = getArrowById(activeDrag.arrowId);
   if (!arr) return;
 
-  const movedDist = Math.hypot(lastClientX - activeDrag.startX, lastClientY - activeDrag.startY);
+  const movedDist = Math.hypot(clientX - activeDrag.startX, clientY - activeDrag.startY);
   if (movedDist > 3) activeDrag.moved = true;
   if (!activeDrag.moved) return;
 
-  const nx = Math.round(lastClientX - ws.left);
-  const ny = Math.round(lastClientY - ws.top);
+  const splitX = getSplitX();
+  const wpPt = clientToWorld(clientX, clientY);
+  wpPt.x = Math.max(splitX + 8, wpPt.x);
   arr.points = Array.isArray(arr.points) ? arr.points : [];
 
   if (activeDrag.mode === "bend" && activeDrag.index === -1) {
@@ -816,24 +1051,26 @@ function updateLiveThread() {
 
     const tempIdx = arr.points.findIndex((p, i) => p.temp && i > left && i < right);
     if (tempIdx !== -1) {
-      arr.points[tempIdx] = { x: nx, y: ny, temp: true };
+      arr.points[tempIdx] = { x: wpPt.x, y: wpPt.y, temp: true };
       activeDrag.index = tempIdx;
     } else {
-      arr.points.splice(activeDrag.segIdx, 0, { x: nx, y: ny, temp: true });
+      arr.points.splice(activeDrag.segIdx, 0, { x: wpPt.x, y: wpPt.y, temp: true });
       activeDrag.index = activeDrag.segIdx;
     }
   } else if (arr.points[activeDrag.index]) {
     const keepTemp = activeDrag.mode === "bend" || arr.points[activeDrag.index].temp;
-    arr.points[activeDrag.index] = keepTemp ? { x: nx, y: ny, temp: true } : { x: nx, y: ny };
+    arr.points[activeDrag.index] = keepTemp ? { x: wpPt.x, y: wpPt.y, temp: true } : { x: wpPt.x, y: wpPt.y };
   }
 
-  const g = document.querySelector(`.arrow-group[data-id="${arr.id}"]`);
+  const g = routePanGroupEl.querySelector(`.arrow-group[data-id="${arr.id}"]`);
   if (!g) return;
   const p1 = getBoxAnchor(arr.from, "right");
   const p2 = getBoxAnchor(arr.to, "right");
   if (!p1 || !p2) return;
 
-  const allPts = [p1, ...arr.points, p2];
+  const s1 = { x: splitX, y: p1.y };
+  const s2 = { x: splitX, y: p2.y };
+  const allPts = [s1, ...arr.points, s2];
   const { d, mx, my } = buildCurve(allPts);
   g.querySelector(".arrow-path")?.setAttribute("d", d);
   g.querySelector(".arrow-hit")?.setAttribute("d", d);
@@ -841,8 +1078,8 @@ function updateLiveThread() {
   if (activeDrag.mode === "wp") {
     const wpEl = g.querySelector(`.arrow-wp[data-idx="${activeDrag.index}"]`);
     if (wpEl) {
-      wpEl.setAttribute("cx", nx);
-      wpEl.setAttribute("cy", ny);
+      wpEl.setAttribute("cx", wpPt.x);
+      wpEl.setAttribute("cy", wpPt.y);
     }
   }
 
@@ -867,11 +1104,15 @@ function updateLiveThread() {
 function drawArrows() {
   const svg = document.getElementById("arrow-layer");
   const defs = document.getElementById("arrow-defs");
-  const ws = document.getElementById("workspace");
-  svg.setAttribute("width", ws.scrollWidth);
-  svg.setAttribute("height", ws.scrollHeight);
+  const splitX = getSplitX();
 
-  svg.querySelectorAll(".arrow-group").forEach(n => n.remove());
+  svg.setAttribute("width", rowEl.scrollWidth);
+  svg.setAttribute("height", rowEl.scrollHeight);
+  updateClipRect();
+  updateRoutePanUI();
+
+  stubLayerEl.innerHTML = "";
+  routePanGroupEl.innerHTML = "";
 
   for (const arr of (state.arrows || [])) {
     const fromBox = getBoxById(arr.from);
@@ -881,8 +1122,34 @@ function drawArrows() {
 
     const color = getBoxColor(fromBox);
     const markerId = ensureMarker(defs, color);
+
+    // 1. Fixed horizontal lead-in stubs from box ports -> split bar line (unclipped, never pan)
+    const stubG = document.createElementNS("http://www.w3.org/2000/svg", "g");
+    stubG.classList.add("stub-group");
+    stubG.dataset.id = arr.id;
+    stubG.dataset.from = arr.from;
+    stubG.dataset.to = arr.to;
+
+    const outStub = document.createElementNS("http://www.w3.org/2000/svg", "path");
+    outStub.setAttribute("d", `M ${p1.x} ${p1.y} L ${splitX} ${p1.y}`);
+    outStub.setAttribute("class", "arrow-stub");
+    outStub.setAttribute("stroke", color);
+    stubG.appendChild(outStub);
+
+    const inStub = document.createElementNS("http://www.w3.org/2000/svg", "path");
+    inStub.setAttribute("d", `M ${splitX} ${p2.y} L ${p2.x} ${p2.y}`);
+    inStub.setAttribute("class", "arrow-stub");
+    inStub.setAttribute("stroke", color);
+    inStub.setAttribute("marker-end", `url(#${markerId})`);
+    stubG.appendChild(inStub);
+
+    stubLayerEl.appendChild(stubG);
+
+    // 2. Rigid curved body inside clipped <g id="route-pan-group"> (translates rigidly with routePanX)
+    const s1 = { x: splitX, y: p1.y };
+    const s2 = { x: splitX, y: p2.y };
     const pts = Array.isArray(arr.points) ? arr.points : [];
-    const allPts = [p1, ...pts, p2];
+    const allPts = [s1, ...pts, s2];
     const { d, mx, my } = buildCurve(allPts);
 
     const g = document.createElementNS("http://www.w3.org/2000/svg", "g");
@@ -892,11 +1159,23 @@ function drawArrows() {
     g.dataset.from = arr.from;
     g.dataset.to = arr.to;
 
+    g.addEventListener("mouseenter", () => {
+      if (!newThread && !activeDrag && !isPanningRoute) {
+        hoveredArrowId = arr.id;
+        applyHoverFocus();
+      }
+    });
+    g.addEventListener("mouseleave", () => {
+      if (hoveredArrowId === arr.id) {
+        hoveredArrowId = null;
+        applyHoverFocus();
+      }
+    });
+
     const path = document.createElementNS("http://www.w3.org/2000/svg", "path");
     path.setAttribute("d", d);
     path.setAttribute("class", "arrow-path");
     path.setAttribute("stroke", color);
-    path.setAttribute("marker-end", `url(#${markerId})`);
     g.appendChild(path);
 
     const hit = document.createElementNS("http://www.w3.org/2000/svg", "path");
@@ -906,11 +1185,7 @@ function drawArrows() {
       if (e.button !== 0) return;
       e.stopPropagation();
       e.preventDefault();
-      const wsRect = ws.getBoundingClientRect();
-      const clickPt = {
-        x: Math.round(e.clientX - wsRect.left),
-        y: Math.round(e.clientY - wsRect.top),
-      };
+      const clickPt = clientToWorld(e.clientX, e.clientY);
       activeDrag = {
         mode: "bend",
         arrowId: arr.id,
@@ -920,7 +1195,6 @@ function drawArrows() {
         startX: e.clientX,
         startY: e.clientY,
       };
-      startAutoScroll();
     };
     g.appendChild(hit);
 
@@ -934,8 +1208,9 @@ function drawArrows() {
       mid.setAttribute("class", "arrow-mid");
       mid.onclick = async (e) => {
         e.stopPropagation();
+        const wpPt = { x: Math.max(splitX + 8, h.mx), y: h.my };
         const updated = [...pts];
-        updated.splice(i, 0, { x: h.mx, y: h.my });
+        updated.splice(i, 0, wpPt);
         arr.points = updated;
         selectedArrowId = arr.id;
         updateThreadBar();
@@ -983,7 +1258,6 @@ function drawArrows() {
         };
         selectedArrowId = arr.id;
         c.classList.add("dragging");
-        startAutoScroll();
         updateThreadBar();
       };
 
@@ -1032,7 +1306,7 @@ function drawArrows() {
       g.appendChild(txt);
     }
 
-    svg.appendChild(g);
+    routePanGroupEl.appendChild(g);
   }
 
   applyHoverFocus();
@@ -1041,16 +1315,57 @@ function drawArrows() {
 function applyHoverFocus() {
   const boxes = document.querySelectorAll(".box");
   const groups = document.querySelectorAll(".arrow-group");
+  const stubs = document.querySelectorAll(".stub-group");
 
-  if (!hoveredBoxId) {
+  const focusArrowId = hoveredArrowId || selectedArrowId;
+
+  if (!hoveredBoxId && !focusArrowId) {
     boxes.forEach(b => b.classList.remove("dimmed", "connected"));
     groups.forEach(g => {
       g.querySelectorAll(".arrow-path").forEach(p => p.classList.remove("dimmed", "active"));
       g.querySelectorAll(".arrow-label, .arrow-label-bg").forEach(el => el.classList.remove("dimmed"));
     });
+    stubs.forEach(g => {
+      g.querySelectorAll(".arrow-stub").forEach(p => p.classList.remove("dimmed", "active"));
+    });
     return;
   }
 
+  // Thread focus mode (hovering or selecting a thread highlights its origin & destination blocks)
+  if (focusArrowId) {
+    const connected = new Set();
+    groups.forEach(g => {
+      const isHit = g.dataset.id === focusArrowId;
+      if (isHit) {
+        connected.add(g.dataset.from);
+        connected.add(g.dataset.to);
+      }
+      g.querySelectorAll(".arrow-path").forEach(p => {
+        p.classList.toggle("active", isHit);
+        p.classList.toggle("dimmed", !isHit);
+      });
+      g.querySelectorAll(".arrow-label, .arrow-label-bg").forEach(el => {
+        el.classList.toggle("dimmed", !isHit);
+      });
+    });
+
+    stubs.forEach(g => {
+      const isHit = g.dataset.id === focusArrowId;
+      g.querySelectorAll(".arrow-stub").forEach(p => {
+        p.classList.toggle("active", isHit);
+        p.classList.toggle("dimmed", !isHit);
+      });
+    });
+
+    boxes.forEach(b => {
+      const isConn = connected.has(b.dataset.id);
+      b.classList.toggle("dimmed", !isConn);
+      b.classList.toggle("connected", isConn);
+    });
+    return;
+  }
+
+  // Block hover mode (existing behavior)
   const connected = new Set([hoveredBoxId]);
   groups.forEach(g => {
     const f = g.dataset.from, t = g.dataset.to;
@@ -1062,6 +1377,14 @@ function applyHoverFocus() {
     });
     g.querySelectorAll(".arrow-label, .arrow-label-bg").forEach(el => {
       el.classList.toggle("dimmed", !isHit);
+    });
+  });
+
+  stubs.forEach(g => {
+    const isHit = g.dataset.from === hoveredBoxId || g.dataset.to === hoveredBoxId;
+    g.querySelectorAll(".arrow-stub").forEach(p => {
+      p.classList.toggle("active", isHit);
+      p.classList.toggle("dimmed", !isHit);
     });
   });
 
@@ -1089,7 +1412,7 @@ function attachBoxInteractions(el, box) {
   el.onmouseenter = () => {
     if (newThread && newThread.fromId !== box.id) {
       el.classList.add("drop-target");
-    } else if (!newThread && !activeDrag) {
+    } else if (!newThread && !activeDrag && !isPanningRoute) {
       hoveredBoxId = box.id;
       applyHoverFocus();
     }
@@ -1117,19 +1440,42 @@ function attachBoxInteractions(el, box) {
     newThread = { fromId: box.id, side: "right", previewEl };
     hoveredBoxId = null;
     applyHoverFocus();
-    startAutoScroll();
   };
   el.appendChild(port);
 }
 
 document.addEventListener("mousemove", (e) => {
-  lastClientX = e.clientX;
-  lastClientY = e.clientY;
-  if (newThread || activeDrag) updateLiveThread();
+  if (isPanningRoute) {
+    // Strictly <= 0 so you never pan past the split bar into the left code area
+    routePanX = Math.min(0, panOriginX + (e.clientX - panStartX));
+    updateRoutePanUI();
+    return;
+  }
+
+  if (isResizingSplit) {
+    const r = workspaceEl.getBoundingClientRect();
+    const newWidth = Math.max(260, Math.min(window.innerWidth - 220, e.clientX - r.left));
+    workspaceEl.style.setProperty("--split-px", Math.round(newWidth) + "px");
+    requestAnimationFrame(drawArrows);
+    return;
+  }
+
+  if (newThread || activeDrag) updateLiveThread(e.clientX, e.clientY);
 });
 
 document.addEventListener("mouseup", async (e) => {
-  stopAutoScroll();
+  if (isPanningRoute) {
+    isPanningRoute = false;
+    routeSpaceEl.classList.remove("panning");
+  }
+
+  if (isResizingSplit) {
+    isResizingSplit = false;
+    dividerEl.classList.remove("dragging");
+    document.body.style.cursor = "";
+    requestAnimationFrame(drawArrows);
+  }
+
   if (isDragging) { isDragging = false; updateActionBar(); }
   if (isModalDragging) { isModalDragging = false; updateModalActionBar(); }
 
@@ -1185,6 +1531,7 @@ document.addEventListener("click", (e) => {
     !e.target.closest?.("#thread-bar")
   ) {
     selectedArrowId = null;
+    hoveredArrowId = null;
     updateThreadBar();
     drawArrows();
   }
@@ -1269,6 +1616,7 @@ function render() {
     const lineNum = i;
     row.onmousedown = (e) => {
       if (e.button !== 0 || newThread) return;
+      e.stopPropagation();
       if (e.shiftKey && selStart !== null) {
         selEnd = Math.max(selStart, lineNum);
         selStart = Math.min(selStart, lineNum);
@@ -1280,7 +1628,6 @@ function render() {
       dragAnchor = lineNum;
       selStart = lineNum;
       selEnd = lineNum;
-      startAutoScroll();
       applySelectionClasses("#canvas .code-line", selStart, selEnd);
       updateActionBar();
     };
@@ -1386,6 +1733,7 @@ document.getElementById("modal-color-hex").addEventListener("input", (e) => {
     renderSwatches();
   }
 });
+
 function openModal(box) {
   activeBox = box;
   activeBoxColor = getBoxColor(box);
@@ -1478,6 +1826,7 @@ document.addEventListener("keydown", (e) => {
     closeModal();
     clearSelection();
     selectedArrowId = null;
+    hoveredArrowId = null;
     updateThreadBar();
     drawArrows();
   } else if (!inInput && selectedArrowId && (e.key === "Delete" || e.key === "Backspace")) {
